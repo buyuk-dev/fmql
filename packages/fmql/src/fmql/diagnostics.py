@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import Any, Iterable, Literal, Optional
 
 import typer
 
 from fmql.filters import type_name
 from fmql.markdown_links import (
+    MarkdownLinkTarget,
     match_whole_value_markdown_link,
+    normalize_relative_segments,
     resolve_markdown_link,
 )
 from fmql.resolvers import name_for
@@ -47,15 +50,57 @@ class WikilinkDiagnostic:
     candidates: tuple[PacketId, ...]
 
 
+MarkdownLinkDiagnosticKind = Literal[
+    "ambiguous",
+    "unresolved",
+    "above_root",
+    "missing_leading_slash",
+    "outside_workspace",
+]
+
+
 @dataclass(frozen=True)
 class MarkdownLinkDiagnostic:
-    """Diagnostic for a body or whole-value frontmatter ``[label](path)`` link."""
+    """Diagnostic for a body or whole-value frontmatter ``[label](path)`` link.
 
-    kind: Literal["ambiguous", "unresolved"]
+    The ``kind`` discriminates the failure mode so warnings can answer "why
+    doesn't this resolve and what should I do about it" (see ADR 0017).
+    ``suggestion`` carries kind-specific structured hints — currently only
+    ``missing_leading_slash`` populates it (with the workspace-rooted pid
+    that would resolve, no leading slash; the ``/`` lives in the format
+    string). Future kinds may add other suggestion shapes.
+    """
+
+    kind: MarkdownLinkDiagnosticKind
     source: PacketId
     field: str
     raw: str
     candidates: tuple[PacketId, ...]
+    suggestion: Optional[str] = None
+
+
+# First path segments that look system-absolute on POSIX. Case-sensitive so a
+# workspace containing a legitimate top-level `users/` directory isn't
+# misclassified — macOS uses `Users`, Linux uses `home`. Both are listed.
+_SYSTEM_ABSOLUTE_FIRST_SEGMENTS: frozenset[str] = frozenset(
+    {
+        "Users",
+        "home",
+        "tmp",
+        "var",
+        "private",
+        "etc",
+        "opt",
+        "usr",
+        "mnt",
+        "media",
+        "root",
+        "Volumes",
+        "System",
+        "Library",
+        "Applications",
+    }
+)
 
 
 def diagnose_field(workspace: Workspace, field: str, resolver: Resolver) -> Optional[FieldMismatch]:
@@ -165,6 +210,76 @@ def format_warning(mismatch: FieldMismatch) -> str:
     return "\n".join(lines)
 
 
+def _would_resolve_workspace_rooted(target: str, workspace: Workspace) -> Optional[str]:
+    """Return the workspace-rooted pid the raw target *would* resolve to, or ``None``.
+
+    Used by the ``missing_leading_slash`` classifier: a source-relative miss
+    becomes that kind when the same raw target, treated as workspace-rooted,
+    matches a packet. Skipped for targets that already start with ``/``
+    (a different miss kind) and for trailing-slash directory targets
+    (the future ``directory_no_index`` kind).
+    """
+    if target.startswith("/") or target.endswith("/") or not target:
+        return None
+    resolved = normalize_relative_segments(target.split("/"))
+    if resolved is None or not resolved:
+        return None
+    return resolved if resolved in workspace.packets else None
+
+
+def _looks_outside_workspace(target: str, workspace: Workspace) -> bool:
+    """Heuristic: does the target look like a system-absolute path outside the workspace?
+
+    Strips an optional leading ``/`` and checks if the first segment is a
+    well-known POSIX top-level (``Users``, ``home``, ``tmp``, …). Shadow
+    exception: if any workspace packet's first segment matches, the segment
+    is a legitimate workspace top-level and we fall through.
+    """
+    candidate = target.lstrip("/")
+    if not candidate:
+        return False
+    first = candidate.split("/", 1)[0]
+    if first not in _SYSTEM_ABSOLUTE_FIRST_SEGMENTS:
+        return False
+    return not any(pid.split("/", 1)[0] == first for pid in workspace.packets)
+
+
+def _classify_markdown_link_miss(
+    link: MarkdownLinkTarget,
+    workspace: Workspace,
+    source_pid: PacketId,
+) -> tuple[MarkdownLinkDiagnosticKind, Optional[str]]:
+    """Classify an unresolved markdown link by failure mode (ADR 0017).
+
+    Order: ``above_root`` → ``missing_leading_slash`` → ``outside_workspace``
+    → ``unresolved``. Each subsequent kind is the fallback when the prior
+    one's signal doesn't fire.
+    """
+    target = link.target
+    # above_root: source-relative `..` walk popped past workspace top. Applies
+    # to both file (`[r](../../foo.md)`) and directory (`[r](../../gtm/)`)
+    # targets. Leading-`/` targets can't walk above root.
+    rel = target[:-1] if target.endswith("/") else target
+    if rel and not rel.startswith("/"):
+        combined = PurePosixPath(source_pid).parent / rel
+        if normalize_relative_segments(combined.parts) is None:
+            return "above_root", None
+
+    # missing_leading_slash: workspace-rooted lookup of raw target succeeds.
+    rooted = _would_resolve_workspace_rooted(target, workspace)
+    if rooted is not None:
+        return "missing_leading_slash", rooted
+
+    # outside_workspace: first segment looks system-absolute and no workspace
+    # packet shadows it. Check both leading-/ and raw `Users/...`-shaped
+    # inputs — the latter survives source-relative-resolution as a miss when
+    # the source dir doesn't contain the segment.
+    if _looks_outside_workspace(target, workspace):
+        return "outside_workspace", None
+
+    return "unresolved", None
+
+
 def diagnose_markdown_links(
     workspace: Workspace, fields: Iterable[str]
 ) -> list[MarkdownLinkDiagnostic]:
@@ -175,7 +290,8 @@ def diagnose_markdown_links(
     def _record(src: PacketId, field: str, link) -> None:
         res = resolve_markdown_link(link, workspace, src)
         if not res.candidates:
-            out.append(MarkdownLinkDiagnostic("unresolved", src, field, link.raw, ()))
+            kind, suggestion = _classify_markdown_link_miss(link, workspace, src)
+            out.append(MarkdownLinkDiagnostic(kind, src, field, link.raw, (), suggestion))
         elif len(res.candidates) > 1:
             out.append(MarkdownLinkDiagnostic("ambiguous", src, field, link.raw, res.candidates))
 
@@ -217,14 +333,24 @@ def format_wikilink_warning(d: WikilinkDiagnostic) -> str:
 
 def format_markdown_link_warning(d: MarkdownLinkDiagnostic) -> str:
     occurrence = f"[...]({d.raw})"
+    prefix = f"warning: link {occurrence} in {d.source} (field {d.field!r})"
     if d.kind == "unresolved":
-        return f"warning: link {occurrence} in {d.source} " f"(field {d.field!r}) matches no packet"
+        return f"{prefix} matches no packet"
+    if d.kind == "above_root":
+        return f"{prefix} walks above workspace root — target is outside the indexed corpus"
+    if d.kind == "outside_workspace":
+        return (
+            f"{prefix} points outside workspace — "
+            "absolute paths to external locations don't resolve"
+        )
+    if d.kind == "missing_leading_slash":
+        return (
+            f"{prefix} matches no packet — did you mean [...](/{d.suggestion})? "
+            "(leading slash anchors at workspace root)"
+        )
     chosen, *alternates = d.candidates
     alts = ", ".join(alternates)
-    return (
-        f"warning: link {occurrence} in {d.source} "
-        f"(field {d.field!r}) is ambiguous; picked {chosen} (alternates: {alts})"
-    )
+    return f"{prefix} is ambiguous; picked {chosen} (alternates: {alts})"
 
 
 def emit_resolver_warnings(

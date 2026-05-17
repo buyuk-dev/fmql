@@ -1,7 +1,7 @@
 ---
 id: 0035
 title: Kind-specific markdown-link resolution diagnostics
-status: open
+status: done
 priority: 3
 created: 2026-05-17
 updated: 2026-05-17

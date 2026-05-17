@@ -120,7 +120,7 @@ def match_whole_value_markdown_link(value: Any) -> Optional[MarkdownLinkTarget]:
     return _from_match(m.group(2))
 
 
-def _normalize_relative_segments(parts: Iterable[str]) -> Optional[str]:
+def normalize_relative_segments(parts: Iterable[str]) -> Optional[str]:
     """Collapse ``.`` and ``..`` segments POSIX-style. ``None`` if walking above root."""
     out: list[str] = []
     for part in parts:
@@ -147,7 +147,7 @@ def _resolve_workspace_path(target: str, source_pid: PacketId) -> Optional[str]:
     if target.startswith("/") or not target:
         return target.lstrip("/")
     combined = PurePosixPath(source_pid).parent / target
-    return _normalize_relative_segments(combined.parts)
+    return normalize_relative_segments(combined.parts)
 
 
 def resolve_markdown_link(

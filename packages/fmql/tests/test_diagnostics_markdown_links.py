@@ -116,3 +116,210 @@ def test_directory_link_absent_directory_surfaces_as_unresolved(make_workspace):
     )
     diags = diagnose_markdown_links(ws, ["mentions"])
     assert diags == [MarkdownLinkDiagnostic("unresolved", "Hub.md", "mentions", "missing/", ())]
+
+
+# ---------------------------------------------------------------------------
+# Kind-specific classifier (ADR 0017): above_root, missing_leading_slash,
+# outside_workspace. The `unresolved` fallback is exercised by the tests
+# above; we add explicit negative pins below to ensure the new kinds don't
+# overshoot.
+# ---------------------------------------------------------------------------
+
+
+def test_classify_above_root_for_excessive_dotdot(make_workspace):
+    # Source at depth 2; three `..` segments pop past the workspace root.
+    ws = make_workspace(
+        {
+            "notes/deep/source.md": {"frontmatter": None, "body": "[r](../../../outside.md)\n"},
+        }
+    )
+    diags = diagnose_markdown_links(ws, ["mentions"])
+    assert diags == [
+        MarkdownLinkDiagnostic(
+            "above_root", "notes/deep/source.md", "mentions", "../../../outside.md", (), None
+        )
+    ]
+
+
+def test_classify_above_root_for_directory_link(make_workspace):
+    # Trailing-slash directory links walk above root the same way.
+    ws = make_workspace(
+        {
+            "notes/deep/source.md": {"frontmatter": None, "body": "[r](../../../gtm/)\n"},
+        }
+    )
+    diags = diagnose_markdown_links(ws, ["mentions"])
+    assert diags == [
+        MarkdownLinkDiagnostic(
+            "above_root", "notes/deep/source.md", "mentions", "../../../gtm/", (), None
+        )
+    ]
+
+
+def test_classify_missing_leading_slash_with_suggestion(make_workspace):
+    # Source-relative join doubles the prefix and dangles; workspace-rooted
+    # lookup of the same raw target succeeds — the canonical
+    # forgot-the-leading-slash case. Suggestion is the resolved pid (no `/`;
+    # the slash is added by the formatter).
+    ws = make_workspace(
+        {
+            "business/landscape.md": {
+                "frontmatter": None,
+                "body": "[r](competition/reports/foo.md)\n",
+            },
+            "competition/reports/foo.md": {"frontmatter": None, "body": "foo\n"},
+        }
+    )
+    diags = diagnose_markdown_links(ws, ["mentions"])
+    assert diags == [
+        MarkdownLinkDiagnostic(
+            "missing_leading_slash",
+            "business/landscape.md",
+            "mentions",
+            "competition/reports/foo.md",
+            (),
+            "competition/reports/foo.md",
+        )
+    ]
+
+
+def test_classify_missing_leading_slash_does_not_fire_when_workspace_rooted_also_misses(
+    make_workspace,
+):
+    # Genuine miss — neither source-relative nor workspace-rooted resolves.
+    # Must classify as `unresolved`, not `missing_leading_slash` (which would
+    # offer a bogus suggestion).
+    ws = make_workspace(
+        {
+            "business/landscape.md": {
+                "frontmatter": None,
+                "body": "[r](competition/reports/foo.md)\n",
+            },
+        }
+    )
+    diags = diagnose_markdown_links(ws, ["mentions"])
+    assert diags == [
+        MarkdownLinkDiagnostic(
+            "unresolved",
+            "business/landscape.md",
+            "mentions",
+            "competition/reports/foo.md",
+            (),
+            None,
+        )
+    ]
+
+
+def test_classify_outside_workspace_for_leading_slash_system_path(make_workspace):
+    ws = make_workspace(
+        {
+            "notes/source.md": {
+                "frontmatter": None,
+                "body": "[r](/Users/me/external.md)\n",
+            },
+        }
+    )
+    diags = diagnose_markdown_links(ws, ["mentions"])
+    assert diags == [
+        MarkdownLinkDiagnostic(
+            "outside_workspace",
+            "notes/source.md",
+            "mentions",
+            "/Users/me/external.md",
+            (),
+            None,
+        )
+    ]
+
+
+def test_classify_outside_workspace_for_raw_system_path_shape(make_workspace):
+    # No leading slash, but the raw first segment is system-absolute-ish and
+    # no workspace packet shadows it. Source-relative resolution produces
+    # `notes/Users/me/external.md` (miss); classifier looks at the raw
+    # first segment to fire the kind.
+    ws = make_workspace(
+        {
+            "notes/source.md": {
+                "frontmatter": None,
+                "body": "[r](Users/me/external.md)\n",
+            },
+        }
+    )
+    diags = diagnose_markdown_links(ws, ["mentions"])
+    assert diags == [
+        MarkdownLinkDiagnostic(
+            "outside_workspace",
+            "notes/source.md",
+            "mentions",
+            "Users/me/external.md",
+            (),
+            None,
+        )
+    ]
+
+
+def test_classify_outside_workspace_shadow_exception(make_workspace):
+    # Workspace has a legitimate `Users/profile.md` top-level — `Users` is
+    # not a system-absolute path from this workspace's perspective. The
+    # heuristic falls through to `unresolved`.
+    ws = make_workspace(
+        {
+            "Users/profile.md": {"frontmatter": None, "body": "profile\n"},
+            "notes/source.md": {
+                "frontmatter": None,
+                "body": "[r](Users/me/external.md)\n",
+            },
+        }
+    )
+    diags = diagnose_markdown_links(ws, ["mentions"])
+    assert diags == [
+        MarkdownLinkDiagnostic(
+            "unresolved",
+            "notes/source.md",
+            "mentions",
+            "Users/me/external.md",
+            (),
+            None,
+        )
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Warning-format pins — exact key phrase per kind, source + raw substring
+# present so users can grep their source files.
+# ---------------------------------------------------------------------------
+
+
+def test_format_warning_above_root():
+    d = MarkdownLinkDiagnostic(
+        "above_root", "notes/deep/source.md", "mentions", "../../../outside.md", ()
+    )
+    text = format_markdown_link_warning(d)
+    assert "walks above workspace root" in text
+    assert "../../../outside.md" in text
+    assert "notes/deep/source.md" in text
+
+
+def test_format_warning_outside_workspace():
+    d = MarkdownLinkDiagnostic(
+        "outside_workspace", "notes/source.md", "mentions", "/Users/me/external.md", ()
+    )
+    text = format_markdown_link_warning(d)
+    assert "points outside workspace" in text
+    assert "/Users/me/external.md" in text
+    assert "notes/source.md" in text
+
+
+def test_format_warning_missing_leading_slash():
+    d = MarkdownLinkDiagnostic(
+        "missing_leading_slash",
+        "business/landscape.md",
+        "mentions",
+        "competition/reports/foo.md",
+        (),
+        "competition/reports/foo.md",
+    )
+    text = format_markdown_link_warning(d)
+    assert "did you mean [...](/competition/reports/foo.md)?" in text
+    assert "leading slash anchors at workspace root" in text
+    assert "business/landscape.md" in text

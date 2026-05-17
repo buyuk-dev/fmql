@@ -507,6 +507,36 @@ precedence and ignores `WORKSPACE.md` entirely. See
 [ADR 0016](../../docs/decisions/0016-directory-links-resolve-via-index-list.md)
 for the design rationale.
 
+##### Diagnostic kinds
+
+When `--diagnose` (or `fmql.diagnose: true`) is on, unresolved markdown-link
+warnings are kind-specific so you can triage at a glance:
+
+- **`unresolved`** — generic miss; the path just doesn't exist.
+
+      warning: link [...](Missing.md) in notes/inbox.md (field 'mentions') matches no packet
+
+- **`above_root`** — source-relative `..` walks pop past the workspace top.
+  The target may exist on disk, but outside the indexed corpus.
+
+      warning: link [...](../../../external.md) in notes/deep/file.md (field 'mentions') walks above workspace root — target is outside the indexed corpus
+
+- **`outside_workspace`** — absolute path to a location outside the
+  workspace (e.g. `/Users/...`, `/home/...`, `/tmp/...`).
+
+      warning: link [...](/Users/me/notes.md) in vault/index.md (field 'mentions') points outside workspace — absolute paths to external locations don't resolve
+
+- **`missing_leading_slash`** — source-relative resolution failed, but a
+  workspace-rooted lookup of the same path would have succeeded. The
+  warning carries the exact `/path` to use as a fix-hint.
+
+      warning: link [...](competition/reports/foo.md) in business/landscape.md (field 'mentions') matches no packet — did you mean [...](/competition/reports/foo.md)? (leading slash anchors at workspace root)
+
+The classification is a diagnostic-layer enrichment — resolution stays
+single-pass on the hot path. See
+[ADR 0017](../../docs/decisions/0017-markdown-link-diagnostics-are-kind-specific.md)
+for the design rationale.
+
 For the whole reachability closure as structured graph data (not a row set), use `fmql subgraph`. It emits `{nodes, edges}` JSON by default (`--format raw`), or a Cytoscape.js-ready shape with `--format cytoscape`:
 
 ```bash
