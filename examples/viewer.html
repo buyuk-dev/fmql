@@ -39,6 +39,7 @@
     </select>
   </label>
   <label><input type="checkbox" id="hide-orphans"> hide isolated nodes</label>
+  <label>search <input type="search" id="search" placeholder="filter nodes" autocomplete="off" size="18"><span id="search-count"></span></label>
   <span id="status">drop a .cyjs file anywhere</span>
 </div>
 <div id="cy"></div>
@@ -86,6 +87,12 @@ const cy = cytoscape({
     { selector: 'edge[field = "contributors"]', style: { 'line-color': '#81b29a', 'target-arrow-color': '#81b29a' }},
     { selector: 'edge[field = "relates_to"]',   style: { 'line-color': '#f2cc8f', 'target-arrow-color': '#f2cc8f' }},
     { selector: '.hidden', style: { 'display': 'none' }},
+    { selector: 'node.match', style: {
+        'background-color': '#ff8c00',
+        'border-width': 2, 'border-color': '#c0392b',
+        'font-weight': 'bold', 'z-index': 10,
+    }},
+    { selector: '.dim', style: { 'opacity': 0.12, 'text-opacity': 0.12 }},
   ],
 });
 
@@ -94,6 +101,8 @@ const dropHint = document.getElementById('drop-hint');
 const layoutSel = document.getElementById('layout');
 const fileInput = document.getElementById('file');
 const hideOrphans = document.getElementById('hide-orphans');
+const searchInput = document.getElementById('search');
+const searchCount = document.getElementById('search-count');
 let currentLayout = 'fcose';
 
 function layoutOptions(name) {
@@ -116,6 +125,20 @@ function applyOrphanFilter() {
   cy.nodes().forEach(n => n.toggleClass('hidden', hide && n.degree(false) === 0));
 }
 
+function applySearch() {
+  const q = searchInput.value.trim().toLowerCase();
+  cy.batch(() => {
+    cy.elements().removeClass('match dim');
+    if (!q) { searchCount.textContent = ''; return; }
+    const matches = cy.nodes().filter(n => n.id().toLowerCase().includes(q));
+    searchCount.textContent = ` ${matches.length}`;
+    if (matches.length === 0) { cy.elements().addClass('dim'); return; }
+    matches.addClass('match');
+    const keep = matches.closedNeighborhood();
+    cy.elements().not(keep).addClass('dim');
+  });
+}
+
 function runLayout() {
   const visible = cy.elements().not('.hidden');
   const layout = (visible.length ? visible : cy.elements()).layout(layoutOptions(currentLayout));
@@ -127,6 +150,7 @@ function loadGraph(json, sourceName) {
   cy.elements().remove();
   cy.add(elements);
   applyOrphanFilter();
+  applySearch();
   runLayout();
   cy.fit(undefined, 30);
   const total = cy.nodes().length;
@@ -147,6 +171,23 @@ function readFile(file) {
 layoutSel.addEventListener('change', e => { currentLayout = e.target.value; runLayout(); });
 hideOrphans.addEventListener('change', () => { applyOrphanFilter(); runLayout(); });
 fileInput.addEventListener('change', e => { if (e.target.files[0]) readFile(e.target.files[0]); });
+searchInput.addEventListener('input', applySearch);
+searchInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    const matches = cy.nodes('.match');
+    if (matches.length) cy.fit(matches, 50);
+  } else if (e.key === 'Escape') {
+    searchInput.value = '';
+    applySearch();
+  }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && document.activeElement !== searchInput) {
+    e.preventDefault();
+    searchInput.focus();
+    searchInput.select();
+  }
+});
 
 document.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drag'); });
 document.addEventListener('dragleave', () => document.body.classList.remove('drag'));
