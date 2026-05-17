@@ -93,10 +93,11 @@ def test_markdown_link_items_skipped_in_field_diagnose(make_workspace):
     assert diagnose_field(ws, "related", RelativePathResolver()) is None
 
 
-def test_directory_link_with_no_index_surfaces_as_unresolved(make_workspace):
+def test_directory_link_with_no_index_classified_as_directory_no_index(make_workspace):
     # A trailing-slash link to a directory with no configured index file
-    # surfaces through the generic `unresolved` diagnostic channel — a
-    # kind-specific diagnostic is a separate follow-up.
+    # now classifies as `directory_no_index` with the resolved directory
+    # and the list of names probed, so the author can rename a file or
+    # extend the config.
     ws = make_workspace(
         {
             "gtm/notes.md": {"frontmatter": None, "body": "n\n"},
@@ -104,18 +105,95 @@ def test_directory_link_with_no_index_surfaces_as_unresolved(make_workspace):
         }
     )
     diags = diagnose_markdown_links(ws, ["mentions"])
-    assert diags == [MarkdownLinkDiagnostic("unresolved", "Hub.md", "mentions", "gtm/", ())]
+    assert diags == [
+        MarkdownLinkDiagnostic(
+            "directory_no_index",
+            "Hub.md",
+            "mentions",
+            "gtm/",
+            (),
+            "gtm",
+            ("WORKSPACE.md", "index.md", "README.md"),
+        )
+    ]
 
 
-def test_directory_link_absent_directory_surfaces_as_unresolved(make_workspace):
-    # Same outcome whether the directory exists with no index or doesn't exist.
+def test_directory_link_absent_directory_also_classified_as_directory_no_index(make_workspace):
+    # Same kind whether the directory exists-without-index or doesn't exist —
+    # fmql can't tell from a `.md`-only index. The message wording lets the
+    # author infer (the directory probably doesn't exist if it has no packets
+    # under it at all).
     ws = make_workspace(
         {
             "Hub.md": {"frontmatter": None, "body": "see [g](missing/)\n"},
         }
     )
     diags = diagnose_markdown_links(ws, ["mentions"])
-    assert diags == [MarkdownLinkDiagnostic("unresolved", "Hub.md", "mentions", "missing/", ())]
+    assert diags == [
+        MarkdownLinkDiagnostic(
+            "directory_no_index",
+            "Hub.md",
+            "mentions",
+            "missing/",
+            (),
+            "missing",
+            ("WORKSPACE.md", "index.md", "README.md"),
+        )
+    ]
+
+
+def test_directory_link_carries_workspace_configured_index_names(make_workspace):
+    # Custom directory_link_indexes config flows through to the diagnostic so
+    # the message reflects what the resolver actually tried.
+    ws = make_workspace(
+        {
+            "gtm/notes.md": {"frontmatter": None, "body": "n\n"},
+            "Hub.md": {"frontmatter": None, "body": "see [g](gtm/)\n"},
+        }
+    )
+    ws.directory_link_indexes = ("INDEX.md",)
+    diags = diagnose_markdown_links(ws, ["mentions"])
+    assert diags == [
+        MarkdownLinkDiagnostic(
+            "directory_no_index",
+            "Hub.md",
+            "mentions",
+            "gtm/",
+            (),
+            "gtm",
+            ("INDEX.md",),
+        )
+    ]
+
+
+def test_directory_link_above_root_still_wins_over_directory_no_index(make_workspace):
+    # Order pin: `above_root` fires before `directory_no_index` when a
+    # trailing-slash `..` chain walks past the workspace top.
+    ws = make_workspace(
+        {
+            "Hub.md": {"frontmatter": None, "body": "see [g](../gtm/)\n"},
+        }
+    )
+    diags = diagnose_markdown_links(ws, ["mentions"])
+    assert [d.kind for d in diags] == ["above_root"]
+
+
+def test_format_directory_no_index_warning():
+    d = MarkdownLinkDiagnostic(
+        "directory_no_index",
+        "Hub.md",
+        "mentions",
+        "gtm/",
+        (),
+        "gtm",
+        ("WORKSPACE.md", "index.md", "README.md"),
+    )
+    text = format_markdown_link_warning(d)
+    assert "Hub.md" in text
+    assert "gtm/" in text  # raw URL preserved for grep
+    assert "'gtm'" in text  # resolved directory shown
+    assert "WORKSPACE.md, index.md, README.md" in text  # tried names listed
+    assert "no index file found" in text
 
 
 # ---------------------------------------------------------------------------

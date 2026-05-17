@@ -532,6 +532,14 @@ warnings are kind-specific so you can triage at a glance:
 
       warning: link [...](competition/reports/foo.md) in business/landscape.md (field 'mentions') matches no packet — did you mean [...](/competition/reports/foo.md)? (leading slash anchors at workspace root)
 
+- **`directory_no_index`** — trailing-slash directory link where the
+  resolver couldn't find any of the configured index files. The warning
+  names the resolved directory and lists the filenames probed so the
+  author can either rename a file inside the directory or extend
+  `directory_link_indexes` in `WORKSPACE.md`.
+
+      warning: link [...](../../gtm/) in business/competition/reports/foo.md (field 'mentions') resolves to directory 'business/gtm' but no index file found (tried: WORKSPACE.md, index.md, README.md)
+
 The classification is a diagnostic-layer enrichment — resolution stays
 single-pass on the hot path. See
 [ADR 0017](../../docs/decisions/0017-markdown-link-diagnostics-are-kind-specific.md)

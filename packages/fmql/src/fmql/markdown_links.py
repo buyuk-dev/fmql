@@ -135,7 +135,7 @@ def normalize_relative_segments(parts: Iterable[str]) -> Optional[str]:
     return "/".join(out)
 
 
-def _resolve_workspace_path(target: str, source_pid: PacketId) -> Optional[str]:
+def resolve_workspace_path(target: str, source_pid: PacketId) -> Optional[str]:
     """Compute the workspace-relative path for a markdown-link target (ADR 0015).
 
     Leading-slash and empty targets anchor at the workspace root; bare targets
@@ -176,7 +176,7 @@ def resolve_markdown_link(
         return MarkdownLinkResolution(target=None, candidates=())
 
     if target.endswith("/"):
-        resolved_dir = _resolve_workspace_path(target[:-1], source_pid)
+        resolved_dir = resolve_workspace_path(target[:-1], source_pid)
         if resolved_dir is None:
             return MarkdownLinkResolution(target=None, candidates=())
         for name in workspace.directory_link_indexes:
@@ -185,7 +185,7 @@ def resolve_markdown_link(
                 return MarkdownLinkResolution(target=candidate, candidates=(candidate,))
         return MarkdownLinkResolution(target=None, candidates=())
 
-    resolved = _resolve_workspace_path(target, source_pid)
+    resolved = resolve_workspace_path(target, source_pid)
     if resolved is None:
         return MarkdownLinkResolution(target=None, candidates=())
     if resolved in workspace.packets:

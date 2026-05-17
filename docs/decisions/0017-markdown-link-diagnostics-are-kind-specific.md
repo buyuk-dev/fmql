@@ -133,29 +133,34 @@ across format-string evolution.
 
 ### Why the enum is extensible rather than complete
 
-Future kinds — `directory_no_index` (trailing-slash to a directory with
-no configured index file, motivated by task 0034), `ambiguous_basename`
-for wikilinks if their diagnostic taxonomy ever needs to grow — extend
-the `Literal` additively. The `suggestion` field already carries hint
-payloads in a kind-agnostic way; new kinds reuse the same data shape.
-No breaking changes.
+Future kinds extend the `Literal` additively. `directory_no_index`
+(trailing-slash to a directory with no configured index file) was added
+this way after task 0034 landed — see "Composition with task 0034"
+below. `ambiguous_basename` for wikilinks if their diagnostic taxonomy
+ever needs to grow would follow the same pattern. The `suggestion` field
+already carries hint payloads in a kind-agnostic way; new kinds reuse
+the same data shape (or add their own defaulted field, as
+`tried_indexes` did for `directory_no_index`). No breaking changes.
 
-## Composition with task 0034 (already landed)
+## Composition with task 0034
 
 Task 0034 (directory link resolution) shipped trailing-slash → index-file
-probing via `workspace.directory_link_indexes`. A failed directory
-resolution today surfaces as `unresolved` — same as any other dangling
-link.
+probing via `workspace.directory_link_indexes`. A trailing-slash miss
+initially surfaced as `unresolved` — same as any other dangling link.
 
-The obvious next kind is `directory_no_index`: the directory exists, the
-link is trailing-slash, but no configured index file (`WORKSPACE.md`,
-`index.md`, `README.md` by default) was found. The warning would list the
-filenames tried so the author can either add one or extend the config.
-That work is deferred to a follow-up task; the kind enumeration here is
-designed to accept it additively. The existing
-`test_directory_link_with_no_index_surfaces_as_unresolved` pin stays
-green by design — today's behavior is preserved, the future kind will
-take a slice of cases out of `unresolved` cleanly.
+The `directory_no_index` kind has since been added additively: the
+directory path resolves, the trailing-slash signal is present, but no
+configured index file (`WORKSPACE.md`, `index.md`, `README.md` by
+default) was found inside it. `MarkdownLinkDiagnostic` carries the
+resolved directory path in `suggestion` and the ordered list of probed
+filenames in a new `tried_indexes: tuple[str, ...] = ()` field, so the
+warning spells out both the location the resolver looked at and the
+exact names the author can rename to / extend the config with.
+Classification order is `above_root` → `directory_no_index` →
+`missing_leading_slash` → `outside_workspace` → `unresolved`; the
+`above_root` check fires first so an `..`-walks-above-root with a
+trailing slash still classifies as `above_root` rather than getting
+misattributed to the directory case.
 
 ## Composition with task 0033 (open)
 

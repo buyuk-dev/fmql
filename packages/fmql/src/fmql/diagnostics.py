@@ -12,6 +12,7 @@ from fmql.markdown_links import (
     match_whole_value_markdown_link,
     normalize_relative_segments,
     resolve_markdown_link,
+    resolve_workspace_path,
 )
 from fmql.resolvers import name_for
 from fmql.types import PacketId, Resolver
@@ -56,6 +57,7 @@ MarkdownLinkDiagnosticKind = Literal[
     "above_root",
     "missing_leading_slash",
     "outside_workspace",
+    "directory_no_index",
 ]
 
 
@@ -65,10 +67,14 @@ class MarkdownLinkDiagnostic:
 
     The ``kind`` discriminates the failure mode so warnings can answer "why
     doesn't this resolve and what should I do about it" (see ADR 0017).
-    ``suggestion`` carries kind-specific structured hints — currently only
-    ``missing_leading_slash`` populates it (with the workspace-rooted pid
-    that would resolve, no leading slash; the ``/`` lives in the format
-    string). Future kinds may add other suggestion shapes.
+    ``suggestion`` carries kind-specific structured hints:
+    ``missing_leading_slash`` stores the workspace-rooted pid that would
+    resolve (no leading slash; the ``/`` lives in the format string);
+    ``directory_no_index`` stores the resolved directory path.
+    ``tried_indexes`` is populated only for ``directory_no_index`` with the
+    ordered list of index filenames the resolver probed, so the warning can
+    spell out the exact names the author can rename to / extend the config
+    with. Future kinds may add other suggestion shapes.
     """
 
     kind: MarkdownLinkDiagnosticKind
@@ -77,6 +83,7 @@ class MarkdownLinkDiagnostic:
     raw: str
     candidates: tuple[PacketId, ...]
     suggestion: Optional[str] = None
+    tried_indexes: tuple[str, ...] = ()
 
 
 # First path segments that look system-absolute on POSIX. Case-sensitive so a
@@ -248,12 +255,14 @@ def _classify_markdown_link_miss(
     link: MarkdownLinkTarget,
     workspace: Workspace,
     source_pid: PacketId,
-) -> tuple[MarkdownLinkDiagnosticKind, Optional[str]]:
+) -> tuple[MarkdownLinkDiagnosticKind, Optional[str], tuple[str, ...]]:
     """Classify an unresolved markdown link by failure mode (ADR 0017).
 
-    Order: ``above_root`` → ``missing_leading_slash`` → ``outside_workspace``
-    → ``unresolved``. Each subsequent kind is the fallback when the prior
-    one's signal doesn't fire.
+    Order: ``above_root`` → ``directory_no_index`` → ``missing_leading_slash``
+    → ``outside_workspace`` → ``unresolved``. Each subsequent kind is the
+    fallback when the prior one's signal doesn't fire. Returns
+    ``(kind, suggestion, tried_indexes)`` — ``tried_indexes`` is non-empty
+    only for ``directory_no_index``.
     """
     target = link.target
     # above_root: source-relative `..` walk popped past workspace top. Applies
@@ -263,21 +272,33 @@ def _classify_markdown_link_miss(
     if rel and not rel.startswith("/"):
         combined = PurePosixPath(source_pid).parent / rel
         if normalize_relative_segments(combined.parts) is None:
-            return "above_root", None
+            return "above_root", None, ()
+
+    # directory_no_index: trailing-slash target survived the above_root check,
+    # so the directory path resolves; the index probe in resolve_markdown_link
+    # is what failed. Surface the resolved directory and the names tried.
+    if target.endswith("/"):
+        resolved_dir = resolve_workspace_path(target[:-1], source_pid)
+        if resolved_dir is not None:
+            return (
+                "directory_no_index",
+                resolved_dir,
+                tuple(workspace.directory_link_indexes),
+            )
 
     # missing_leading_slash: workspace-rooted lookup of raw target succeeds.
     rooted = _would_resolve_workspace_rooted(target, workspace)
     if rooted is not None:
-        return "missing_leading_slash", rooted
+        return "missing_leading_slash", rooted, ()
 
     # outside_workspace: first segment looks system-absolute and no workspace
     # packet shadows it. Check both leading-/ and raw `Users/...`-shaped
     # inputs — the latter survives source-relative-resolution as a miss when
     # the source dir doesn't contain the segment.
     if _looks_outside_workspace(target, workspace):
-        return "outside_workspace", None
+        return "outside_workspace", None, ()
 
-    return "unresolved", None
+    return "unresolved", None, ()
 
 
 def diagnose_markdown_links(
@@ -290,8 +311,8 @@ def diagnose_markdown_links(
     def _record(src: PacketId, field: str, link) -> None:
         res = resolve_markdown_link(link, workspace, src)
         if not res.candidates:
-            kind, suggestion = _classify_markdown_link_miss(link, workspace, src)
-            out.append(MarkdownLinkDiagnostic(kind, src, field, link.raw, (), suggestion))
+            kind, suggestion, tried = _classify_markdown_link_miss(link, workspace, src)
+            out.append(MarkdownLinkDiagnostic(kind, src, field, link.raw, (), suggestion, tried))
         elif len(res.candidates) > 1:
             out.append(MarkdownLinkDiagnostic("ambiguous", src, field, link.raw, res.candidates))
 
@@ -347,6 +368,13 @@ def format_markdown_link_warning(d: MarkdownLinkDiagnostic) -> str:
         return (
             f"{prefix} matches no packet — did you mean [...](/{d.suggestion})? "
             "(leading slash anchors at workspace root)"
+        )
+    if d.kind == "directory_no_index":
+        dir_str = d.suggestion if d.suggestion else "(workspace root)"
+        tried_str = ", ".join(d.tried_indexes) if d.tried_indexes else "(none configured)"
+        return (
+            f"{prefix} resolves to directory {dir_str!r} but no index file found "
+            f"(tried: {tried_str})"
         )
     chosen, *alternates = d.candidates
     alts = ", ".join(alternates)
