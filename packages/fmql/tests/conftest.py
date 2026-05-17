@@ -179,24 +179,38 @@ def paths_refs_ws(make_workspace) -> Workspace:
 
 @pytest.fixture
 def obsidian_vault_ws(make_workspace) -> Workspace:
-    """Obsidian-shaped fixture exercising wikilink and embed edge sources.
+    """Obsidian-shaped fixture exercising wikilink, embed, and markdown-link edge sources.
 
     - Body wikilinks (single, multiple, alias, heading-fragment).
     - Body embeds (single, multiple, alias, heading-fragment, block-fragment,
       attachment-as-dangling, dangling note).
+    - Body markdown inline links (simple, extensionless, percent-encoded,
+      fragment, query, external-skipped, anchor-skipped, image-skipped,
+      dangling). Targets chosen to avoid colliding with existing reverse-
+      adjacency assertions (Strategy.md as path-form target; fresh
+      ``Notebook.md`` for the wikilink/markdown-link dedup pin).
     - Frontmatter ``[[]]`` values in scalar and list form.
+    - Frontmatter whole-value ``[label](path)`` in scalar (``MdScalarRef``,
+      ``canonical`` field) and mixed-list (``MdListRef``, ``related`` field)
+      form.
     - Mixed list (``[[]]`` and bare-string item under default resolver).
     - Ambiguous basename (two ``Strategy`` notes).
-    - Dangling ``[[Ghost]]`` / ``![[Ghost]]`` links.
+    - Dangling ``[[Ghost]]`` / ``![[Ghost]]`` / ``[…](DoesNotExist.md)`` links.
     - Path-form ``[[business/notes/Roadmap]]`` and ``![[business/notes/Roadmap]]``.
     - ``MixedRef.md`` exercises ``[[Strategy]]`` AND ``![[Strategy]]`` to pin the
-      "two distinct edges, no fusion" semantics.
+      "two distinct edges, no fusion" semantics for wikilink-vs-embed.
+    - ``MdMixedRef.md`` exercises ``[[Notebook]]`` AND ``[nb](Notebook.md)`` to
+      pin the "two syntaxes, one mentions edge" union semantics for
+      wikilink-vs-markdown-link (ADR 0014).
     """
     spec: dict[str, Any] = {
         "Strategy.md": {"frontmatter": None, "body": "top-level strategy\n"},
         "alt/Strategy.md": {"frontmatter": None, "body": "alternate strategy\n"},
         "business/notes/Roadmap.md": {"frontmatter": None, "body": "roadmap\n"},
         "Playbook.md": {"frontmatter": None, "body": "playbook\n"},
+        "Notebook.md": {"frontmatter": None, "body": "notebook\n"},
+        "extra.md": {"frontmatter": None, "body": "extra\n"},
+        "My Note.md": {"frontmatter": None, "body": "note with a space\n"},
         "Index.md": {
             "frontmatter": None,
             "body": (
@@ -232,6 +246,33 @@ def obsidian_vault_ws(make_workspace) -> Workspace:
         "MixedRef.md": {
             "frontmatter": None,
             "body": "mentioned: [[Strategy]]; embedded: ![[Strategy]]\n",
+        },
+        "MdLinks.md": {
+            "frontmatter": None,
+            "body": (
+                "# Markdown links\n\n"
+                "simple: [strategy](Strategy.md)\n"
+                "extensionless: [s](Strategy)\n"
+                "percent: [note](My%20Note.md)\n"
+                "fragment: [s](Strategy.md#vision)\n"
+                "query: [s](Strategy.md?x=1)\n"
+                "external: [anthropic](https://anthropic.com)\n"
+                "anchor: [top](#heading)\n"
+                "image: ![diagram](image.png)\n"
+                "ghost: [missing](DoesNotExist.md)\n"
+            ),
+        },
+        "MdMixedRef.md": {
+            "frontmatter": None,
+            "body": "wikilink: [[Notebook]]; md-link: [nb](Notebook.md)\n",
+        },
+        "MdScalarRef.md": {
+            "frontmatter": {"canonical": "[strategy](Strategy.md)"},
+            "body": "scalar markdown link in frontmatter\n",
+        },
+        "MdListRef.md": {
+            "frontmatter": {"related": ["[[Playbook]]", "[strategy](Strategy.md)", "extra.md"]},
+            "body": "mixed list — wikilink, markdown link, resolver bare string\n",
         },
     }
     return make_workspace(spec)

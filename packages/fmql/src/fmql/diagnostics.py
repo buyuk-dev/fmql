@@ -6,6 +6,10 @@ from typing import Any, Iterable, Literal, Optional
 import typer
 
 from fmql.filters import type_name
+from fmql.markdown_links import (
+    match_whole_value_markdown_link,
+    resolve_markdown_link,
+)
 from fmql.resolvers import name_for
 from fmql.types import PacketId, Resolver
 from fmql.wikilinks import (
@@ -43,6 +47,17 @@ class WikilinkDiagnostic:
     candidates: tuple[PacketId, ...]
 
 
+@dataclass(frozen=True)
+class MarkdownLinkDiagnostic:
+    """Diagnostic for a body or whole-value frontmatter ``[label](path)`` link."""
+
+    kind: Literal["ambiguous", "unresolved"]
+    source: PacketId
+    field: str
+    raw: str
+    candidates: tuple[PacketId, ...]
+
+
 def diagnose_field(workspace: Workspace, field: str, resolver: Resolver) -> Optional[FieldMismatch]:
     populated_packets = 0
     total_values = 0
@@ -57,9 +72,12 @@ def diagnose_field(workspace: Workspace, field: str, resolver: Resolver) -> Opti
         populated_packets += 1
         items = raw if isinstance(raw, (list, tuple)) else [raw]
         for item in items:
-            # Wikilink-shaped items are diagnosed by diagnose_wikilinks; they
-            # don't contribute to the resolver-mismatch counters at all.
+            # Wikilink- and markdown-link-shaped items have their own
+            # diagnostic channels; they don't contribute to resolver-mismatch
+            # counters or they'd double-count as false-positive misses.
             if match_whole_value_wikilink(item) is not None:
+                continue
+            if match_whole_value_markdown_link(item) is not None:
                 continue
             total_values += 1
             if resolver.resolve(item, origin=pid, workspace=workspace) is not None:
@@ -147,6 +165,40 @@ def format_warning(mismatch: FieldMismatch) -> str:
     return "\n".join(lines)
 
 
+def diagnose_markdown_links(
+    workspace: Workspace, fields: Iterable[str]
+) -> list[MarkdownLinkDiagnostic]:
+    """Collect ambiguous and unresolved markdown-inline-link diagnostics across the given fields."""
+    seen_fields: set[str] = set()
+    out: list[MarkdownLinkDiagnostic] = []
+
+    def _record(src: PacketId, field: str, link) -> None:
+        res = resolve_markdown_link(link, workspace)
+        if not res.candidates:
+            out.append(MarkdownLinkDiagnostic("unresolved", src, field, link.raw, ()))
+        elif len(res.candidates) > 1:
+            out.append(MarkdownLinkDiagnostic("ambiguous", src, field, link.raw, res.candidates))
+
+    for field in fields:
+        if field in seen_fields:
+            continue
+        seen_fields.add(field)
+        for src in sorted(workspace.packets):
+            packet = workspace.packets[src]
+            if field == MENTIONS_FIELD:
+                for link in workspace.body_markdown_links(src):
+                    _record(src, field, link)
+            raw = packet.as_plain().get(field)
+            if raw is None:
+                continue
+            items = raw if isinstance(raw, (list, tuple)) else [raw]
+            for item in items:
+                link = match_whole_value_markdown_link(item)
+                if link is not None:
+                    _record(src, field, link)
+    return out
+
+
 def format_wikilink_warning(d: WikilinkDiagnostic) -> str:
     label, occurrence = (
         ("embed", f"![[{d.raw}]]") if d.field == EMBEDS_FIELD else ("wikilink", f"[[{d.raw}]]")
@@ -159,6 +211,18 @@ def format_wikilink_warning(d: WikilinkDiagnostic) -> str:
     alts = ", ".join(alternates)
     return (
         f"warning: {label} {occurrence} in {d.source} "
+        f"(field {d.field!r}) is ambiguous; picked {chosen} (alternates: {alts})"
+    )
+
+
+def format_markdown_link_warning(d: MarkdownLinkDiagnostic) -> str:
+    occurrence = f"[...]({d.raw})"
+    if d.kind == "unresolved":
+        return f"warning: link {occurrence} in {d.source} " f"(field {d.field!r}) matches no packet"
+    chosen, *alternates = d.candidates
+    alts = ", ".join(alternates)
+    return (
+        f"warning: link {occurrence} in {d.source} "
         f"(field {d.field!r}) is ambiguous; picked {chosen} (alternates: {alts})"
     )
 
@@ -180,6 +244,8 @@ def emit_resolver_warnings(
             typer.echo(format_warning(mismatch), err=True)
     for diagnostic in diagnose_wikilinks(workspace, field_list):
         typer.echo(format_wikilink_warning(diagnostic), err=True)
+    for md_diagnostic in diagnose_markdown_links(workspace, field_list):
+        typer.echo(format_markdown_link_warning(md_diagnostic), err=True)
 
 
 def maybe_emit_warnings(
@@ -189,6 +255,6 @@ def maybe_emit_warnings(
     diagnose: bool,
     resolver: Optional[Resolver] = None,
 ) -> None:
-    """Emit resolver + wikilink warnings only when CLI flag or workspace default opts in."""
+    """Emit resolver / wikilink / markdown-link warnings if CLI or workspace opts in."""
     if diagnose or workspace.diagnose_default:
         emit_resolver_warnings(workspace, fields, resolver=resolver)

@@ -1,7 +1,7 @@
 ---
 id: 0032
 title: Markdown inline links (`[text](path.md)`) as graph edges
-status: todo
+status: done
 priority: 2
 created: 2026-05-17
 updated: 2026-05-17

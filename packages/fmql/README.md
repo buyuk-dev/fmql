@@ -437,6 +437,37 @@ Attachments (`![[image.png]]`) appear as dangling embeds today — fmql's worksp
 
 Frontmatter `![[X]]` is **not** parsed. Frontmatter values don't render in Obsidian, so the embed prefix is meaningless there — `![[X]]` in a frontmatter scalar stays an opaque string and goes through the resolver (or no resolver) like any other value.
 
+#### Markdown inline links
+
+CommonMark inline links — `[label](path.md)` — are recognised alongside wikilinks. Many vaults mix the two syntaxes (anything imported from Logseq, plain-markdown notes, or exported docs uses inline links exclusively); fmql treats them as the same kind of reference.
+
+- **Body inline links.** Every `[label](Note.md)` becomes a `mentions` edge to the resolved target — *the same field as body wikilinks*. The two body syntaxes union with per-call dedup: a body containing both `[[X]]` and `[x](X.md)` to the same target produces *one* `mentions` edge, not two. Pointing at different targets produces two distinct edges. See [ADR 0014](../../docs/decisions/0014-markdown-inline-links-fuse-with-wikilinks-under-mentions.md) for the union rationale (and the contrast with embeds, which deliberately don't fuse).
+- **Frontmatter whole-value inline links.** A property whose value is wholly `[label](path)` (scalar or list item) becomes an edge typed by the property name, bypassing the configured resolver — symmetric with the `[[X]]` whole-value rule. Mixed lists work: `related: ["[[Strategy]]", "[playbook](Playbook.md)", "extra.md"]` produces three edges (wikilink, markdown link, resolver-path).
+
+```bash
+# Body markdown inline links join `mentions` alongside wikilinks
+fmql query 'MATCH (a)-[:mentions]->(b) WHERE a._id = "Index.md" RETURN b' -w ./vault
+fmql query 'MATCH (n) WHERE n._id = "Index.md" RETURN n' -w ./vault --follow mentions --depth 1
+
+# Frontmatter `[label](path)` items typed by property name
+fmql query 'MATCH (a)-[:canonical]->(b) RETURN a, b' -w ./vault
+```
+
+Parse-time exclusions (no edge, no diagnostic noise):
+
+- **External URLs**: target contains `://` (any scheme — `http`, `https`, `ftp`, etc.). `[anthropic](https://anthropic.com)` produces no edge.
+- **Anchor-only**: target reduces to empty after stripping `#…` / `?…`. `[top](#heading)` produces no edge.
+- **Image syntax**: `![label](image.png)` — a leading `!` flips this to image embedding, which is out of scope.
+
+Resolution rules:
+
+- `[label](path)` is path-shaped by syntax. Resolution is a workspace-relative POSIX lookup (no basename-stem fallback — that's a wikilink convention). `.md` is appended if absent: `[s](Note)` resolves to `Note.md`.
+- `[s](Note.md#section)` and `[s](Note.md?x=1)` strip the fragment/query and resolve to the file.
+- Percent-encoded paths are decoded via `urllib.parse.unquote` before lookup: `[note](My%20Note.md)` resolves to `My Note.md`. (Wikilinks aren't percent-decoded — Obsidian doesn't encode them.)
+- Missing target: the edge is silently dropped; pass `--diagnose` to surface a stderr warning identifying the source packet and the raw link text.
+
+Parser scope (first iteration): balanced `[...]` and `(...)` only — no nested brackets, no angle-bracket URLs (`[s](<path with spaces>)`), no reference-style links (`[s][ref]` + `[ref]: path`), no autolinks (`<https://…>`). Real vaults rarely hit these; extend in a follow-up if one does.
+
 For the whole reachability closure as structured graph data (not a row set), use `fmql subgraph`. It emits `{nodes, edges}` JSON by default (`--format raw`), or a Cytoscape.js-ready shape with `--format cytoscape`:
 
 ```bash
