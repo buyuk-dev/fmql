@@ -179,14 +179,18 @@ def paths_refs_ws(make_workspace) -> Workspace:
 
 @pytest.fixture
 def obsidian_vault_ws(make_workspace) -> Workspace:
-    """Obsidian-shaped fixture exercising both wikilink edge sources.
+    """Obsidian-shaped fixture exercising wikilink and embed edge sources.
 
-    - Body wikilinks (single, multiple, alias, embedded skipped, heading-fragment).
+    - Body wikilinks (single, multiple, alias, heading-fragment).
+    - Body embeds (single, multiple, alias, heading-fragment, block-fragment,
+      attachment-as-dangling, dangling note).
     - Frontmatter ``[[]]`` values in scalar and list form.
     - Mixed list (``[[]]`` and bare-string item under default resolver).
     - Ambiguous basename (two ``Strategy`` notes).
-    - Dangling ``[[Ghost]]`` link.
-    - Path-form ``[[business/notes/Roadmap]]``.
+    - Dangling ``[[Ghost]]`` / ``![[Ghost]]`` links.
+    - Path-form ``[[business/notes/Roadmap]]`` and ``![[business/notes/Roadmap]]``.
+    - ``MixedRef.md`` exercises ``[[Strategy]]`` AND ``![[Strategy]]`` to pin the
+      "two distinct edges, no fusion" semantics.
     """
     spec: dict[str, Any] = {
         "Strategy.md": {"frontmatter": None, "body": "top-level strategy\n"},
@@ -211,6 +215,23 @@ def obsidian_vault_ws(make_workspace) -> Workspace:
         "ListRef.md": {
             "frontmatter": {"related": ["[[Playbook]]", "Strategy.md"]},
             "body": "mixed list — wikilink and bare path\n",
+        },
+        "Embedder.md": {
+            "frontmatter": None,
+            "body": (
+                "# Embedder\n\n"
+                "transclude: ![[Strategy]]\n"
+                "aliased: ![[Playbook|the playbook]]\n"
+                "drilldown: ![[business/notes/Roadmap]]\n"
+                "heading: ![[Strategy#vision]]\n"
+                "block: ![[Strategy^block-1]]\n"
+                "attachment: ![[Diagram.png]]\n"
+                "ghost: ![[Ghost]]\n"
+            ),
+        },
+        "MixedRef.md": {
+            "frontmatter": None,
+            "body": "mentioned: [[Strategy]]; embedded: ![[Strategy]]\n",
         },
     }
     return make_workspace(spec)

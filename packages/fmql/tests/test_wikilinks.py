@@ -4,6 +4,7 @@ from fmql.wikilinks import (
     WikilinkResolution,
     WikilinkTarget,
     match_whole_value_wikilink,
+    parse_body_embeds,
     parse_body_wikilinks,
     resolve_wikilink,
 )
@@ -26,7 +27,7 @@ def test_parse_alias_form_keeps_target_drops_alias():
 
 
 def test_parse_ignores_embedded_wikilink():
-    # Obsidian embed syntax is out of scope for graph edges in v1.
+    # Embed syntax is parsed by parse_body_embeds, not parse_body_wikilinks.
     assert parse_body_wikilinks("look here: ![[Diagram.png]]") == []
 
 
@@ -145,3 +146,54 @@ def test_resolve_missing_path_form(make_workspace):
     )
     resolution = resolve_wikilink(WikilinkTarget("notes/Ghost", "notes/Ghost"), ws)
     assert resolution == WikilinkResolution(target=None, candidates=())
+
+
+def test_parse_single_body_embed():
+    embeds = parse_body_embeds("transclude: ![[Strategy]]")
+    assert embeds == [WikilinkTarget(raw="Strategy", target="Strategy")]
+
+
+def test_parse_multiple_body_embeds():
+    body = "first ![[A]] then ![[B]] and finally ![[C]]"
+    targets = [link.target for link in parse_body_embeds(body)]
+    assert targets == ["A", "B", "C"]
+
+
+def test_parse_embed_alias_form_keeps_target_drops_alias():
+    [embed] = parse_body_embeds("![[Strategy|the playbook]]")
+    assert embed.target == "Strategy"
+
+
+def test_parse_embed_strips_heading_fragment():
+    [embed] = parse_body_embeds("![[Strategy#Roadmap]]")
+    assert embed.target == "Strategy"
+    assert embed.raw == "Strategy#Roadmap"
+
+
+def test_parse_embed_strips_block_fragment():
+    [embed] = parse_body_embeds("![[Strategy^block-7]]")
+    assert embed.target == "Strategy"
+
+
+def test_parse_embed_path_form_preserves_slash():
+    [embed] = parse_body_embeds("![[business/notes/Strategy]]")
+    assert embed.target == "business/notes/Strategy"
+
+
+def test_parse_embed_ignores_plain_wikilink():
+    # Plain [[X]] is not an embed; parse_body_wikilinks handles that shape.
+    assert parse_body_embeds("see [[Strategy]] for details") == []
+
+
+def test_parse_embed_ignores_empty_target():
+    assert parse_body_embeds("ghost ![[]] embed") == []
+
+
+def test_body_parsers_are_mutually_exclusive():
+    # The negative lookbehind on BODY_WIKILINK_RE keeps the two parsers disjoint:
+    # `![[X]]` produces an embed, never a wikilink, and vice versa.
+    body = "linked: [[Strategy]]\nembedded: ![[Strategy]]\n"
+    [w] = parse_body_wikilinks(body)
+    [e] = parse_body_embeds(body)
+    assert w.target == "Strategy"
+    assert e.target == "Strategy"

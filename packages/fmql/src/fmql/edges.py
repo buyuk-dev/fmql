@@ -1,10 +1,13 @@
 """Shared forward + reverse edge enumeration.
 
 Single source of truth used by ``traversal``, ``subgraph``, and
-``cypher/executor``. Honors two edge sources:
+``cypher/executor``. Honors three edge sources:
 
 - Body wikilinks (``[[Note]]`` / ``[[Note|alias]]``) for the special field
   name ``"mentions"``.
+- Body embeds (``![[Note]]``) for the special field name ``"embeds"``. The
+  two body parsers are mutually exclusive — an occurrence yields exactly one
+  of the two edge types, never both.
 - Frontmatter values: items whose whole-value matches ``[[X]]`` resolve as
   wikilinks; all other items go through the configured resolver. The two paths
   are mutually exclusive per item, so the ``[[]]`` form wins for that item and
@@ -19,7 +22,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Iterator, Optional
 
 from fmql.types import PacketId, Resolver
-from fmql.wikilinks import MENTIONS_FIELD, match_whole_value_wikilink, resolve_wikilink
+from fmql.wikilinks import (
+    EMBEDS_FIELD,
+    MENTIONS_FIELD,
+    match_whole_value_wikilink,
+    resolve_wikilink,
+)
 
 if TYPE_CHECKING:
     from fmql.workspace import Workspace
@@ -37,6 +45,14 @@ def _iter_raw(raw: Any) -> Iterator[Any]:
 def iter_body_wikilink_targets(workspace: "Workspace", pid: PacketId) -> Iterator[PacketId]:
     """Resolved body-wikilink targets for a packet, dropping danglers."""
     for link in workspace.body_wikilinks(pid):
+        tgt = resolve_wikilink(link, workspace).target
+        if tgt is not None:
+            yield tgt
+
+
+def iter_body_embed_targets(workspace: "Workspace", pid: PacketId) -> Iterator[PacketId]:
+    """Resolved body-embed targets for a packet, dropping danglers."""
+    for link in workspace.body_embeds(pid):
         tgt = resolve_wikilink(link, workspace).target
         if tgt is not None:
             yield tgt
@@ -73,6 +89,11 @@ def iter_forward_targets(
 
     if field == MENTIONS_FIELD:
         for tgt in iter_body_wikilink_targets(workspace, pid):
+            if tgt not in seen:
+                seen.add(tgt)
+                yield tgt
+    elif field == EMBEDS_FIELD:
+        for tgt in iter_body_embed_targets(workspace, pid):
             if tgt not in seen:
                 seen.add(tgt)
                 yield tgt

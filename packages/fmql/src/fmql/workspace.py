@@ -9,16 +9,17 @@ from fmql.config import (
     load_workspace_config,
     read_diagnose_flag,
 )
-from fmql.edges import iter_body_wikilink_targets, resolve_item
+from fmql.edges import iter_body_embed_targets, iter_body_wikilink_targets, resolve_item
 from fmql.errors import ParseError
 from fmql.packet import Packet
 from fmql.parser import parse_file
 from fmql.resolvers import RelativePathResolver
 from fmql.types import PacketId, Resolver
 from fmql.wikilinks import (
+    EMBEDS_FIELD,
     MENTIONS_FIELD,
     WikilinkTarget,
-    parse_body_wikilinks,
+    parse_body_links,
 )
 
 
@@ -48,6 +49,7 @@ class Workspace:
         self._stem_index: Optional[dict[str, list[PacketId]]] = None
         self._reverse_cache: dict[tuple[str, int], dict[PacketId, list[PacketId]]] = {}
         self._body_wikilinks: dict[PacketId, list[WikilinkTarget]] = {}
+        self._body_embeds: dict[PacketId, list[WikilinkTarget]] = {}
         self._scan()
 
     def _scan(self) -> None:
@@ -69,7 +71,9 @@ class Workspace:
                     warnings.warn(f"skipped {pid}: {e}", stacklevel=2)
                     continue
                 self.packets[pid] = packet
-                self._body_wikilinks[pid] = parse_body_wikilinks(packet.body)
+                wikilinks, embeds = parse_body_links(packet.body)
+                self._body_wikilinks[pid] = wikilinks
+                self._body_embeds[pid] = embeds
 
     def rescan(self) -> None:
         self.packets.clear()
@@ -77,6 +81,7 @@ class Workspace:
         self._stem_index = None
         self._reverse_cache.clear()
         self._body_wikilinks.clear()
+        self._body_embeds.clear()
         self._scan()
 
     def __len__(self) -> int:
@@ -128,9 +133,11 @@ class Workspace:
 
         Fuses wikilink-derived sources with resolver-derived sources. For
         ``field == "mentions"``, body-wikilink sources contribute in addition
-        to frontmatter ``mentions`` items. For any field, frontmatter items
-        wholly wrapped in ``[[]]`` resolve as wikilinks; remaining items go
-        through ``resolver``. Sources are deduped per target.
+        to frontmatter ``mentions`` items. For ``field == "embeds"``,
+        body-embed sources contribute in addition to frontmatter ``embeds``
+        items. For any field, frontmatter items wholly wrapped in ``[[]]``
+        resolve as wikilinks; remaining items go through ``resolver``. Sources
+        are deduped per target.
         """
         key = (field, id(resolver))
         cached = self._reverse_cache.get(key)
@@ -148,6 +155,9 @@ class Workspace:
             if field == MENTIONS_FIELD:
                 for tgt in iter_body_wikilink_targets(self, src):
                     _add(tgt, src)
+            elif field == EMBEDS_FIELD:
+                for tgt in iter_body_embed_targets(self, src):
+                    _add(tgt, src)
             raw = packet.as_plain().get(field)
             if raw is None:
                 continue
@@ -162,3 +172,7 @@ class Workspace:
     def body_wikilinks(self, pid: PacketId) -> list[WikilinkTarget]:
         """Cached body wikilinks for a packet, populated during scan."""
         return self._body_wikilinks.get(pid, [])
+
+    def body_embeds(self, pid: PacketId) -> list[WikilinkTarget]:
+        """Cached body embeds for a packet, populated during scan."""
+        return self._body_embeds.get(pid, [])

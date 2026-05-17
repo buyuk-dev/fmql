@@ -118,3 +118,73 @@ def test_cypher_match_related_mixed_list(obsidian_vault_ws):
     )
     targets = sorted(row[0] for row in result.rows)
     assert targets == ["Playbook.md", "Strategy.md"]
+
+
+def test_follow_embeds_from_body(obsidian_vault_ws):
+    # Embedder.md body has ![[Strategy]], ![[Playbook|alias]], ![[business/notes/Roadmap]],
+    # ![[Strategy#vision]] (heading-fragment → same target), ![[Strategy^block-1]]
+    # (block-fragment → same target), ![[Diagram.png]] (attachment → dangling),
+    # ![[Ghost]] (dangling). Strategy is ambiguous (top-level wins alphabetically).
+    result = follow(obsidian_vault_ws, ["Embedder.md"], field="embeds", depth=1)
+    assert result == ["Playbook.md", "Strategy.md", "business/notes/Roadmap.md"]
+
+
+def test_follow_embeds_reverse(obsidian_vault_ws):
+    # Who embeds Playbook? Embedder.md.
+    result = follow(
+        obsidian_vault_ws,
+        ["Playbook.md"],
+        field="embeds",
+        depth=1,
+        direction="reverse",
+    )
+    assert result == ["Embedder.md"]
+
+
+def test_dangling_embed_yields_no_edge(obsidian_vault_ws):
+    # Embedder has ![[Ghost]] and ![[Diagram.png]] which don't match any packet;
+    # embeds traversal silently omits them (no failure, no None target).
+    result = follow(obsidian_vault_ws, ["Embedder.md"], field="embeds", depth=1)
+    assert "Ghost" not in result
+    assert "Ghost.md" not in result
+    assert "Diagram.png" not in result
+
+
+def test_embeds_do_not_leak_into_mentions(obsidian_vault_ws):
+    # Embedder.md only has ![[X]] (no plain [[X]]), so `mentions` traversal
+    # from it returns no targets — embeds must NOT widen mentions.
+    result = follow(obsidian_vault_ws, ["Embedder.md"], field="mentions", depth=1)
+    assert result == []
+
+
+def test_mentions_and_embeds_are_distinct_edges(obsidian_vault_ws):
+    # MixedRef.md has both [[Strategy]] AND ![[Strategy]]. Two edges of
+    # different types — neither field absorbs the other.
+    mentioned = follow(obsidian_vault_ws, ["MixedRef.md"], field="mentions", depth=1)
+    embedded = follow(obsidian_vault_ws, ["MixedRef.md"], field="embeds", depth=1)
+    assert mentioned == ["Strategy.md"]
+    assert embedded == ["Strategy.md"]
+
+
+def test_cypher_match_embeds(obsidian_vault_ws):
+    result = compile_cypher(
+        'MATCH (a)-[:embeds]->(b) WHERE a._id = "Embedder.md" RETURN b',
+        obsidian_vault_ws,
+    )
+    targets = sorted(row[0] for row in result.rows)
+    assert targets == ["Playbook.md", "Strategy.md", "business/notes/Roadmap.md"]
+
+
+def test_cypher_match_embeds_and_mentions_both_fire_for_mixed_ref(obsidian_vault_ws):
+    # MixedRef.md → Strategy via both edge types. Distinct fields, distinct
+    # rows in the projection.
+    mentions = compile_cypher(
+        'MATCH (a)-[:mentions]->(b) WHERE a._id = "MixedRef.md" RETURN b',
+        obsidian_vault_ws,
+    )
+    embeds = compile_cypher(
+        'MATCH (a)-[:embeds]->(b) WHERE a._id = "MixedRef.md" RETURN b',
+        obsidian_vault_ws,
+    )
+    assert [row[0] for row in mentions.rows] == ["Strategy.md"]
+    assert [row[0] for row in embeds.rows] == ["Strategy.md"]

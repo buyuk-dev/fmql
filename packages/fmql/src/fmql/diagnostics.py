@@ -9,6 +9,7 @@ from fmql.filters import type_name
 from fmql.resolvers import name_for
 from fmql.types import PacketId, Resolver
 from fmql.wikilinks import (
+    EMBEDS_FIELD,
     MENTIONS_FIELD,
     match_whole_value_wikilink,
     resolve_wikilink,
@@ -91,6 +92,7 @@ def diagnose_wikilinks(workspace: Workspace, fields: Iterable[str]) -> list[Wiki
     """Collect ambiguous and unresolved wikilink diagnostics for the given fields.
 
     For ``field == "mentions"``: scans body wikilinks on every packet.
+    For ``field == "embeds"``: scans body embeds on every packet.
     For any field: scans frontmatter items wholly wrapped in ``[[]]``.
     """
     seen_fields: set[str] = set()
@@ -111,6 +113,9 @@ def diagnose_wikilinks(workspace: Workspace, fields: Iterable[str]) -> list[Wiki
             packet = workspace.packets[src]
             if field == MENTIONS_FIELD:
                 for link in workspace.body_wikilinks(src):
+                    _record(src, field, link)
+            elif field == EMBEDS_FIELD:
+                for link in workspace.body_embeds(src):
                     _record(src, field, link)
             raw = packet.as_plain().get(field)
             if raw is None:
@@ -143,14 +148,17 @@ def format_warning(mismatch: FieldMismatch) -> str:
 
 
 def format_wikilink_warning(d: WikilinkDiagnostic) -> str:
+    label, occurrence = (
+        ("embed", f"![[{d.raw}]]") if d.field == EMBEDS_FIELD else ("wikilink", f"[[{d.raw}]]")
+    )
     if d.kind == "unresolved":
         return (
-            f"warning: wikilink [[{d.raw}]] in {d.source} " f"(field {d.field!r}) matches no packet"
+            f"warning: {label} {occurrence} in {d.source} " f"(field {d.field!r}) matches no packet"
         )
     chosen, *alternates = d.candidates
     alts = ", ".join(alternates)
     return (
-        f"warning: wikilink [[{d.raw}]] in {d.source} "
+        f"warning: {label} {occurrence} in {d.source} "
         f"(field {d.field!r}) is ambiguous; picked {chosen} (alternates: {alts})"
     )
 

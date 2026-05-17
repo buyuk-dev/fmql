@@ -397,9 +397,10 @@ Precedence: `--resolver FLAG` (per-invocation) > Python `Workspace(resolvers=…
 
 ### Wikilinks (Obsidian compatibility)
 
-fmql recognises Obsidian's two wikilink shapes as graph edges directly — no resolver configuration required.
+fmql recognises Obsidian's wikilink shapes as graph edges directly — no resolver configuration required.
 
 - **Body wikilinks.** Every `[[Note Name]]` (or `[[Note Name|alias]]`) found in a packet's markdown body becomes an edge of type `mentions` to the resolved target. The alias is ignored for resolution; the target is the substring before `|`.
+- **Body embeds.** Every `![[Note Name]]` becomes an edge of type `embeds` to the resolved target (see "Embeds" below).
 - **Frontmatter `[[]]` values.** A frontmatter property whose value is wholly `[[X]]` (scalar or list item) becomes an edge typed by the property name, bypassing the configured resolver. Mixed lists work: `related: ["[[Strategy]]", "playbook.md"]` produces one wikilink edge for `Strategy` and one resolver-path edge for `playbook.md`.
 
 ```bash
@@ -417,9 +418,24 @@ Resolution rules:
 - `[[folder/Note Name]]` resolves as a workspace-relative path (`.md` is appended if absent).
 - `[[Note#heading]]` and `[[Note^block-id]]` resolve to the file; heading/block fragments are stripped (block-level edges are out of scope for v1).
 - Missing target: the edge is silently dropped; pass `--diagnose` to surface a stderr warning identifying the source packet and the raw link text.
-- Embedded wikilinks (`![[Diagram.png]]`) are render-the-content-here syntax and are not graph edges in v1.
 
 Shadowing: when a frontmatter item matches `[[X]]`, the wikilink path runs and the configured resolver is *not* called for that item. Combined with body wikilinks, this means: if your `mentions` frontmatter property has a `[[X]]` item and your body also links to the same packet, you still get one edge (per-call dedup), not two.
+
+#### Embeds
+
+Obsidian's `![[Note]]` syntax — "render the target's content here" — is parsed as a separate edge type, `embeds`. Resolution rules are identical to plain wikilinks (basename + alphabetical tiebreak, path form, alias / `#heading` / `^block` fragments stripped to the file).
+
+```bash
+# Body embeds query as `embeds` edges
+fmql query 'MATCH (a)-[:embeds]->(b) WHERE a._id = "Embedder.md" RETURN b' -w ./vault
+fmql query 'MATCH (n) WHERE n._id = "Embedder.md" RETURN n' -w ./vault --follow embeds --depth 1
+```
+
+`embeds` and `mentions` are deliberately **not unioned**. A note containing both `[[X]]` and `![[X]]` to the same target produces *two* edges of different types — one `mentions`, one `embeds` — so a consumer asking "what does this note transclude?" can distinguish that from "what does it link to". `--follow mentions` traverses mentions only, and `--follow embeds` traverses embeds only. To ask the broader "any reference" question today, run the two queries and union the results client-side.
+
+Attachments (`![[image.png]]`) appear as dangling embeds today — fmql's workspace loads only markdown packets, so the target doesn't resolve. Pass `--diagnose` to surface the offending occurrence (the warning uses `embed ![[X]]` so you can grep the source). If attachment indexing lands as a separate workstream, attachment embeds will pick up resolution for free through the same `workspace.packets` lookup.
+
+Frontmatter `![[X]]` is **not** parsed. Frontmatter values don't render in Obsidian, so the embed prefix is meaningless there — `![[X]]` in a frontmatter scalar stays an opaque string and goes through the resolver (or no resolver) like any other value.
 
 For the whole reachability closure as structured graph data (not a row set), use `fmql subgraph`. It emits `{nodes, edges}` JSON by default (`--format raw`), or a Cytoscape.js-ready shape with `--format cytoscape`:
 

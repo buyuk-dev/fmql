@@ -1,12 +1,19 @@
 """Wikilink parsing and resolution for Obsidian-shaped vaults.
 
-Two surface shapes:
+Three surface shapes:
 
 - Body wikilinks: ``[[Note]]`` and ``[[Note|alias]]`` substrings in a packet body.
+- Body embeds: ``![[Note]]`` (Obsidian's transclude-the-content-here syntax) —
+  parsed as a sibling edge type (``embeds``) so consumers can distinguish
+  "links to" from "transcludes" at query time. The two body parsers are
+  mutually exclusive via the negative lookbehind on ``BODY_WIKILINK_RE``.
 - Frontmatter values: a scalar that is wholly ``[[X]]`` (possibly inside a list).
+  ``![[X]]`` is not parsed in frontmatter — Obsidian doesn't render frontmatter
+  values so the embed prefix is meaningless there.
 
-Both share the same target syntax (alias after ``|`` ignored for resolution;
-``#heading`` and ``^block-id`` fragments stripped — resolution is to the file).
+All shapes share the same target syntax (alias after ``|`` ignored for
+resolution; ``#heading`` and ``^block-id`` fragments stripped — resolution is
+to the file).
 """
 
 from __future__ import annotations
@@ -23,9 +30,12 @@ if TYPE_CHECKING:
 
 _INNER = r"([^\]|]+)(?:\|[^\]]*)?"
 BODY_WIKILINK_RE = re.compile(rf"(?<!!)\[\[{_INNER}\]\]")
+BODY_EMBED_RE = re.compile(rf"!\[\[{_INNER}\]\]")
+_BODY_LINK_RE = re.compile(rf"(!?)\[\[{_INNER}\]\]")
 WHOLE_VALUE_WIKILINK_RE = re.compile(rf"^\s*\[\[{_INNER}\]\]\s*$")
 
 MENTIONS_FIELD = "mentions"
+EMBEDS_FIELD = "embeds"
 
 
 @dataclass(frozen=True)
@@ -49,18 +59,51 @@ def _from_match(raw_inner: str) -> WikilinkTarget:
     return WikilinkTarget(raw=raw_inner, target=_normalize_target(raw_inner))
 
 
-def parse_body_wikilinks(body: str) -> list[WikilinkTarget]:
-    """Extract every ``[[X]]`` / ``[[X|alias]]`` from a body string.
-
-    Skips ``![[X]]`` embeds (Obsidian's render-the-content-here syntax — not a
-    graph edge for v1). Empty-target matches are dropped.
-    """
+def _collect_links(regex: re.Pattern[str], body: str) -> list[WikilinkTarget]:
     out: list[WikilinkTarget] = []
-    for m in BODY_WIKILINK_RE.finditer(body):
+    for m in regex.finditer(body):
         link = _from_match(m.group(1))
         if link.target:
             out.append(link)
     return out
+
+
+def parse_body_wikilinks(body: str) -> list[WikilinkTarget]:
+    """Extract every ``[[X]]`` / ``[[X|alias]]`` from a body string.
+
+    Skips ``![[X]]`` embeds via negative lookbehind — those are parsed by
+    ``parse_body_embeds`` so an occurrence yields exactly one of ``mentions``
+    or ``embeds``, never both. Empty-target matches are dropped.
+    """
+    return _collect_links(BODY_WIKILINK_RE, body)
+
+
+def parse_body_embeds(body: str) -> list[WikilinkTarget]:
+    """Extract every ``![[X]]`` / ``![[X|alias]]`` from a body string.
+
+    The ``!`` prefix makes these mutually exclusive with ``parse_body_wikilinks``
+    (which carries a ``(?<!!)`` lookbehind). Resolution semantics are identical
+    to plain wikilinks — alias / ``#heading`` / ``^block`` fragments are stripped
+    and the result resolves to the file. Empty-target matches are dropped.
+    """
+    return _collect_links(BODY_EMBED_RE, body)
+
+
+def parse_body_links(body: str) -> tuple[list[WikilinkTarget], list[WikilinkTarget]]:
+    """Single-pass extraction of body wikilinks and embeds.
+
+    Returns ``(wikilinks, embeds)``. Equivalent to calling ``parse_body_wikilinks``
+    and ``parse_body_embeds`` separately, but halves the regex work — used by
+    workspace load where both lists are always needed for the same body.
+    """
+    wikilinks: list[WikilinkTarget] = []
+    embeds: list[WikilinkTarget] = []
+    for m in _BODY_LINK_RE.finditer(body):
+        link = _from_match(m.group(2))
+        if not link.target:
+            continue
+        (embeds if m.group(1) else wikilinks).append(link)
+    return wikilinks, embeds
 
 
 def match_whole_value_wikilink(value: Any) -> Optional[WikilinkTarget]:

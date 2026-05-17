@@ -115,3 +115,70 @@ def test_wikilink_items_skipped_in_field_diagnose(make_workspace):
         }
     )
     assert diagnose_field(ws, "related", RelativePathResolver()) is None
+
+
+def test_diagnose_embeds_unresolved(obsidian_vault_ws):
+    diags = diagnose_wikilinks(obsidian_vault_ws, ["embeds"])
+    unresolved = sorted(
+        (d.source, d.raw) for d in diags if d.kind == "unresolved" and d.field == "embeds"
+    )
+    # Embedder.md → Ghost (note) + Diagram.png (attachment);
+    # Index.md → Diagram.png (attachment).
+    assert unresolved == [
+        ("Embedder.md", "Diagram.png"),
+        ("Embedder.md", "Ghost"),
+        ("Index.md", "Diagram.png"),
+    ]
+
+
+def test_diagnose_embeds_ambiguous(obsidian_vault_ws):
+    # ![[Strategy]] across Embedder.md (plain + heading + block fragments) and
+    # MixedRef.md — all ambiguous against the two-Strategy fixture.
+    diags = diagnose_wikilinks(obsidian_vault_ws, ["embeds"])
+    ambiguous = [d for d in diags if d.kind == "ambiguous" and d.field == "embeds"]
+    sources = sorted(d.source for d in ambiguous)
+    assert "Embedder.md" in sources
+    assert "MixedRef.md" in sources
+    for d in ambiguous:
+        assert d.candidates == ("Strategy.md", "alt/Strategy.md")
+
+
+def test_diagnose_mentions_unaffected_by_embeds(obsidian_vault_ws):
+    # Embedder.md has no plain [[X]] — only ![[X]]. Diagnosing `mentions`
+    # must NOT surface any Embedder-rooted diagnostic.
+    diags = diagnose_wikilinks(obsidian_vault_ws, ["mentions"])
+    assert all(d.source != "Embedder.md" for d in diags)
+
+
+def test_format_wikilink_warning_embed_unresolved():
+    d = WikilinkDiagnostic("unresolved", "Embedder.md", "embeds", "Ghost", ())
+    text = format_wikilink_warning(d)
+    assert "embed" in text
+    assert "![[Ghost]]" in text
+    assert "[[Ghost]]" in text  # substring of ![[Ghost]]
+    assert "matches no packet" in text
+
+
+def test_format_wikilink_warning_embed_ambiguous():
+    d = WikilinkDiagnostic(
+        "ambiguous",
+        "Embedder.md",
+        "embeds",
+        "Strategy",
+        ("Strategy.md", "alt/Strategy.md"),
+    )
+    text = format_wikilink_warning(d)
+    assert "embed" in text
+    assert "![[Strategy]]" in text
+    assert "picked Strategy.md" in text
+    assert "alt/Strategy.md" in text
+
+
+def test_emit_resolver_warnings_includes_embed_diagnostics(obsidian_vault_ws, monkeypatch):
+    buf = io.StringIO()
+    monkeypatch.setattr(typer, "echo", lambda msg, err=False: buf.write(msg + "\n"))
+    emit_resolver_warnings(obsidian_vault_ws, ["embeds"])
+    out = buf.getvalue()
+    assert "![[Ghost]]" in out
+    assert "![[Diagram.png]]" in out
+    assert "embed" in out

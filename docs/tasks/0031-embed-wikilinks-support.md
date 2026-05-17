@@ -1,7 +1,7 @@
 ---
 id: 0031
 title: Embed wikilinks (`![[X]]`) as graph edges
-status: todo
+status: done
 priority: 2
 created: 2026-05-17
 updated: 2026-05-17
