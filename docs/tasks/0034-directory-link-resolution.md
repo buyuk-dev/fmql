@@ -1,7 +1,7 @@
 ---
 id: 0034
 title: Directory link resolution — `[label](dir/)` resolves to a configured index file
-status: open
+status: done
 priority: 3
 created: 2026-05-17
 updated: 2026-05-17

@@ -2,6 +2,10 @@ class FmqlError(Exception):
     pass
 
 
+class ConfigError(FmqlError):
+    """Invalid or missing workspace / backend configuration."""
+
+
 class ParseError(FmqlError):
     pass
 

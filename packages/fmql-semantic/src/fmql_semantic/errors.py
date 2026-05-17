@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from fmql.errors import FmqlError
+from fmql.errors import ConfigError, FmqlError
 
-
-class ConfigError(FmqlError):
-    """Invalid or missing backend configuration (bad option key, missing model, missing dotenv)."""
+__all__ = ["ConfigError", "FmqlError"]

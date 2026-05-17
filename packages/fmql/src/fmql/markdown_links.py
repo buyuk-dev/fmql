@@ -29,6 +29,13 @@ than getting mangled into ``photo.png.md``). Percent-escapes are decoded
 via :func:`urllib.parse.unquote` (Obsidian doesn't percent-encode
 wikilinks; this is markdown-link-specific).
 
+A trailing slash signals a directory reference: ``[gtm](../gtm/)`` keeps the
+slash through parse, then resolves through the workspace's configured
+``directory_link_indexes`` list (``WORKSPACE.md`` → ``index.md`` →
+``README.md`` by default). The ``.md`` auto-append is skipped for these
+targets; the trailing slash in ``MarkdownLinkTarget.target`` is the directory
+signal.
+
 First-iteration scope per task 0032: balanced ``[...]`` / ``(...)``, no nested
 brackets, no angle-bracketed URLs, no reference-style links. Extend in a
 follow-up if real vaults trip on it.
@@ -66,11 +73,9 @@ class MarkdownLinkResolution:
 
 def _normalize_target(raw: str) -> str:
     # Order: external check before fragment strip (so http://x#y is external);
-    # fragment strip before unquote (so %23 doesn't get mistaken for #).
-    # ``.md`` is appended only when the target's last segment has no
-    # extension — ``Note`` → ``Note.md`` (markdown shorthand) but
-    # ``photo.png`` / ``script.py`` are left alone so they resolve as
-    # dangling instead of getting mangled into ``photo.png.md``.
+    # fragment strip before unquote (so %23 doesn't get mistaken for #);
+    # trailing-slash detection before the .md auto-append (a trailing slash
+    # signals a directory target and must not get mangled into ``foo/.md``).
     stripped = raw.strip()
     if not stripped:
         return ""
@@ -80,6 +85,8 @@ def _normalize_target(raw: str) -> str:
     if not path:
         return ""
     decoded = unquote(path)
+    if decoded.endswith("/"):
+        return decoded
     last_segment = decoded.rsplit("/", 1)[-1]
     if "." not in last_segment:
         decoded = decoded + ".md"
@@ -128,12 +135,27 @@ def _normalize_relative_segments(parts: Iterable[str]) -> Optional[str]:
     return "/".join(out)
 
 
+def _resolve_workspace_path(target: str, source_pid: PacketId) -> Optional[str]:
+    """Compute the workspace-relative path for a markdown-link target (ADR 0015).
+
+    Leading-slash and empty targets anchor at the workspace root; bare targets
+    are source-relative and segment-normalized. Returns ``None`` when ``..``
+    segments walk above the workspace root. The empty-target branch supports
+    the ``[r](/)`` directory case, where the caller strips the trailing slash
+    before delegating.
+    """
+    if target.startswith("/") or not target:
+        return target.lstrip("/")
+    combined = PurePosixPath(source_pid).parent / target
+    return _normalize_relative_segments(combined.parts)
+
+
 def resolve_markdown_link(
     link: MarkdownLinkTarget,
     workspace: "Workspace",
     source_pid: PacketId,
 ) -> MarkdownLinkResolution:
-    """Resolve a markdown inline link to a packet id (ADR 0015).
+    """Resolve a markdown inline link to a packet id (ADR 0015 + ADR 0016).
 
     - Leading ``/``: strip, look up workspace-rooted (``[x](/foo.md)`` →
       ``foo.md``).
@@ -141,6 +163,9 @@ def resolve_markdown_link(
       directory of ``source_pid`` and segment-normalized (``.`` dropped,
       ``..`` pops one segment). A walk that pops past the workspace root
       returns no candidates.
+    - Trailing slash (``[x](dir/)``): treat as a directory reference. After
+      computing the resolved directory path, probe each name in
+      ``workspace.directory_link_indexes`` and return the first match.
 
     Returns a :class:`MarkdownLinkResolution` with at most one candidate —
     markdown links are unambiguous by syntax (path-form), so there is no
@@ -150,15 +175,19 @@ def resolve_markdown_link(
     if not target:
         return MarkdownLinkResolution(target=None, candidates=())
 
-    if target.startswith("/"):
-        resolved = target.lstrip("/")
-    else:
-        combined = PurePosixPath(source_pid).parent / target
-        normalized = _normalize_relative_segments(combined.parts)
-        if normalized is None:
+    if target.endswith("/"):
+        resolved_dir = _resolve_workspace_path(target[:-1], source_pid)
+        if resolved_dir is None:
             return MarkdownLinkResolution(target=None, candidates=())
-        resolved = normalized
+        for name in workspace.directory_link_indexes:
+            candidate = f"{resolved_dir}/{name}" if resolved_dir else name
+            if candidate in workspace.packets:
+                return MarkdownLinkResolution(target=candidate, candidates=(candidate,))
+        return MarkdownLinkResolution(target=None, candidates=())
 
+    resolved = _resolve_workspace_path(target, source_pid)
+    if resolved is None:
+        return MarkdownLinkResolution(target=None, candidates=())
     if resolved in workspace.packets:
         return MarkdownLinkResolution(target=resolved, candidates=(resolved,))
     return MarkdownLinkResolution(target=None, candidates=())

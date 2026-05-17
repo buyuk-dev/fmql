@@ -5,11 +5,13 @@ from pathlib import Path
 import pytest
 
 from fmql.config import (
+    DEFAULT_DIRECTORY_LINK_INDEXES,
     build_resolvers_from_config,
     load_workspace_config,
     read_diagnose_flag,
+    read_directory_link_indexes,
 )
-from fmql.errors import FmqlError
+from fmql.errors import ConfigError, FmqlError
 from fmql.resolvers import (
     IdResolver,
     RelativePathResolver,
@@ -151,4 +153,71 @@ def test_workspace_diagnose_default_via_workspace_md(tmp_path):
 def test_workspace_diagnose_invalid_value_raises(tmp_path):
     _write_workspace_md(tmp_path, '---\nfmql:\n  diagnose: "yes"\n---\n')
     with pytest.raises(FmqlError):
+        Workspace(tmp_path)
+
+
+# ---- directory_link_indexes ----
+
+
+def test_read_directory_link_indexes_default_when_absent():
+    assert read_directory_link_indexes({}) == DEFAULT_DIRECTORY_LINK_INDEXES
+    assert DEFAULT_DIRECTORY_LINK_INDEXES == ("WORKSPACE.md", "index.md", "README.md")
+
+
+def test_read_directory_link_indexes_returns_configured_tuple():
+    cfg = {"directory_link_indexes": ["index.md", "README.md"]}
+    assert read_directory_link_indexes(cfg) == ("index.md", "README.md")
+
+
+def test_read_directory_link_indexes_rejects_non_list():
+    with pytest.raises(ConfigError):
+        read_directory_link_indexes({"directory_link_indexes": "WORKSPACE.md"})
+
+
+def test_read_directory_link_indexes_rejects_empty_list():
+    with pytest.raises(ConfigError):
+        read_directory_link_indexes({"directory_link_indexes": []})
+
+
+def test_read_directory_link_indexes_rejects_non_string_item():
+    with pytest.raises(ConfigError):
+        read_directory_link_indexes({"directory_link_indexes": ["WORKSPACE.md", 42]})
+
+
+def test_read_directory_link_indexes_rejects_empty_string_item():
+    with pytest.raises(ConfigError):
+        read_directory_link_indexes({"directory_link_indexes": ["WORKSPACE.md", ""]})
+
+
+def test_config_error_is_fmql_error():
+    with pytest.raises(FmqlError):
+        read_directory_link_indexes({"directory_link_indexes": []})
+
+
+def test_workspace_directory_link_indexes_default(tmp_path):
+    ws = Workspace(tmp_path)
+    assert ws.directory_link_indexes == DEFAULT_DIRECTORY_LINK_INDEXES
+
+
+def test_workspace_directory_link_indexes_from_config(tmp_path):
+    _write_workspace_md(
+        tmp_path,
+        "---\nfmql:\n  directory_link_indexes:\n    - index.md\n    - README.md\n---\n",
+    )
+    ws = Workspace(tmp_path)
+    assert ws.directory_link_indexes == ("index.md", "README.md")
+
+
+def test_workspace_directory_link_indexes_kwarg_overrides_config(tmp_path):
+    _write_workspace_md(
+        tmp_path,
+        "---\nfmql:\n  directory_link_indexes:\n    - WORKSPACE.md\n---\n",
+    )
+    ws = Workspace(tmp_path, directory_link_indexes=["index.md"])
+    assert ws.directory_link_indexes == ("index.md",)
+
+
+def test_workspace_directory_link_indexes_invalid_config_raises(tmp_path):
+    _write_workspace_md(tmp_path, "---\nfmql:\n  directory_link_indexes: []\n---\n")
+    with pytest.raises(ConfigError):
         Workspace(tmp_path)

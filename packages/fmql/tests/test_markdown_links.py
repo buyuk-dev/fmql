@@ -282,3 +282,154 @@ def test_resolve_workspace_rooted_target_is_not_source_relative(make_workspace):
     link = MarkdownLinkTarget(raw="agents/researcher.md", target="agents/researcher.md")
     res = resolve_markdown_link(link, ws, "business/WORKSPACE.md")
     assert res.target is None
+
+
+# ---- directory link resolution ----
+
+
+def test_parse_trailing_slash_preserved_without_md_append():
+    # Pin: trailing slash is the directory signal; ``.md`` must not be appended
+    # to the empty last segment (which would produce nonsensical ``../gtm/.md``).
+    [link] = parse_body_markdown_links("see [gtm](../gtm/)")
+    assert link.target == "../gtm/"
+
+
+def test_parse_trailing_slash_after_fragment_strip():
+    # Fragment strip happens first, then trailing-slash detection short-circuits
+    # the .md append.
+    [link] = parse_body_markdown_links("see [s](foo/#section)")
+    assert link.target == "foo/"
+
+
+def test_parse_trailing_slash_after_query_strip():
+    [link] = parse_body_markdown_links("see [s](foo/?q=1)")
+    assert link.target == "foo/"
+
+
+def test_resolve_directory_link_picks_workspace_md_first(make_workspace):
+    # Default order is (WORKSPACE.md, index.md, README.md). When both files
+    # exist inside the directory, WORKSPACE.md wins.
+    ws = make_workspace(
+        {
+            "Hub.md": {"frontmatter": None, "body": "h\n"},
+            "gtm/WORKSPACE.md": {"frontmatter": None, "body": "w\n"},
+            "gtm/index.md": {"frontmatter": None, "body": "i\n"},
+        }
+    )
+    link = MarkdownLinkTarget(raw="gtm/", target="gtm/")
+    res = resolve_markdown_link(link, ws, "Hub.md")
+    assert res.target == "gtm/WORKSPACE.md"
+    assert res.candidates == ("gtm/WORKSPACE.md",)
+
+
+def test_resolve_directory_link_falls_back_to_index(make_workspace):
+    # No WORKSPACE.md in the directory — falls through to index.md.
+    ws = make_workspace(
+        {
+            "Hub.md": {"frontmatter": None, "body": "h\n"},
+            "gtm/index.md": {"frontmatter": None, "body": "i\n"},
+            "gtm/README.md": {"frontmatter": None, "body": "r\n"},
+        }
+    )
+    link = MarkdownLinkTarget(raw="gtm/", target="gtm/")
+    res = resolve_markdown_link(link, ws, "Hub.md")
+    assert res.target == "gtm/index.md"
+
+
+def test_resolve_directory_link_falls_back_to_readme(make_workspace):
+    # Only README.md present — last in the default order.
+    ws = make_workspace(
+        {
+            "Hub.md": {"frontmatter": None, "body": "h\n"},
+            "gtm/README.md": {"frontmatter": None, "body": "r\n"},
+        }
+    )
+    link = MarkdownLinkTarget(raw="gtm/", target="gtm/")
+    res = resolve_markdown_link(link, ws, "Hub.md")
+    assert res.target == "gtm/README.md"
+
+
+def test_resolve_directory_link_source_relative_dotdot(make_workspace):
+    # `[gtm](../gtm/)` from a nested source walks up before probing the index list.
+    ws = make_workspace(
+        {
+            "business/gtm/WORKSPACE.md": {"frontmatter": None, "body": "w\n"},
+            "business/competition/reports/foo.md": {"frontmatter": None, "body": "f\n"},
+        }
+    )
+    link = MarkdownLinkTarget(raw="../../gtm/", target="../../gtm/")
+    res = resolve_markdown_link(link, ws, "business/competition/reports/foo.md")
+    assert res.target == "business/gtm/WORKSPACE.md"
+
+
+def test_resolve_directory_link_leading_slash(make_workspace):
+    # `[t](/docs/)` resolves to the index inside `docs/` from any source.
+    ws = make_workspace(
+        {
+            "deep/nested/Hub.md": {"frontmatter": None, "body": "h\n"},
+            "docs/WORKSPACE.md": {"frontmatter": None, "body": "w\n"},
+        }
+    )
+    link = MarkdownLinkTarget(raw="/docs/", target="/docs/")
+    res = resolve_markdown_link(link, ws, "deep/nested/Hub.md")
+    assert res.target == "docs/WORKSPACE.md"
+
+
+def test_resolve_directory_link_above_root_returns_none(make_workspace):
+    # `..` past the workspace root is dangling even with a trailing slash.
+    ws = make_workspace({"Hub.md": {"frontmatter": None, "body": "h\n"}})
+    link = MarkdownLinkTarget(raw="../outside/", target="../outside/")
+    res = resolve_markdown_link(link, ws, "Hub.md")
+    assert res.target is None
+    assert res.candidates == ()
+
+
+def test_resolve_directory_link_directory_exists_no_index_is_dangling(make_workspace):
+    # The directory has a `.md` file inside, but none of the configured index
+    # names match — same outcome as a missing directory (dangling).
+    ws = make_workspace(
+        {
+            "Hub.md": {"frontmatter": None, "body": "h\n"},
+            "gtm/notes.md": {"frontmatter": None, "body": "n\n"},
+        }
+    )
+    link = MarkdownLinkTarget(raw="gtm/", target="gtm/")
+    res = resolve_markdown_link(link, ws, "Hub.md")
+    assert res.target is None
+    assert res.candidates == ()
+
+
+def test_resolve_directory_link_directory_absent_is_dangling(make_workspace):
+    ws = make_workspace({"Hub.md": {"frontmatter": None, "body": "h\n"}})
+    link = MarkdownLinkTarget(raw="missing/", target="missing/")
+    res = resolve_markdown_link(link, ws, "Hub.md")
+    assert res.target is None
+
+
+def test_resolve_workspace_root_slash(make_workspace):
+    # `[r](/)` is the workspace root — probe the index list at the top level.
+    ws = make_workspace(
+        {
+            "WORKSPACE.md": {"frontmatter": None, "body": "w\n"},
+            "deep/Hub.md": {"frontmatter": None, "body": "h\n"},
+        }
+    )
+    link = MarkdownLinkTarget(raw="/", target="/")
+    res = resolve_markdown_link(link, ws, "deep/Hub.md")
+    assert res.target == "WORKSPACE.md"
+
+
+def test_resolve_directory_link_programmatic_index_override(make_workspace):
+    # Programmatic `directory_link_indexes=["index.md"]` flips the precedence:
+    # WORKSPACE.md is ignored even when present.
+    ws = make_workspace(
+        {
+            "Hub.md": {"frontmatter": None, "body": "h\n"},
+            "gtm/WORKSPACE.md": {"frontmatter": None, "body": "w\n"},
+            "gtm/index.md": {"frontmatter": None, "body": "i\n"},
+        }
+    )
+    ws.directory_link_indexes = ("index.md",)
+    link = MarkdownLinkTarget(raw="gtm/", target="gtm/")
+    res = resolve_markdown_link(link, ws, "Hub.md")
+    assert res.target == "gtm/index.md"

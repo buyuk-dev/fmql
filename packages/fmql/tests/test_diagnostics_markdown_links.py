@@ -91,3 +91,28 @@ def test_markdown_link_items_skipped_in_field_diagnose(make_workspace):
         }
     )
     assert diagnose_field(ws, "related", RelativePathResolver()) is None
+
+
+def test_directory_link_with_no_index_surfaces_as_unresolved(make_workspace):
+    # A trailing-slash link to a directory with no configured index file
+    # surfaces through the generic `unresolved` diagnostic channel — a
+    # kind-specific diagnostic is a separate follow-up.
+    ws = make_workspace(
+        {
+            "gtm/notes.md": {"frontmatter": None, "body": "n\n"},
+            "Hub.md": {"frontmatter": None, "body": "see [g](gtm/)\n"},
+        }
+    )
+    diags = diagnose_markdown_links(ws, ["mentions"])
+    assert diags == [MarkdownLinkDiagnostic("unresolved", "Hub.md", "mentions", "gtm/", ())]
+
+
+def test_directory_link_absent_directory_surfaces_as_unresolved(make_workspace):
+    # Same outcome whether the directory exists with no index or doesn't exist.
+    ws = make_workspace(
+        {
+            "Hub.md": {"frontmatter": None, "body": "see [g](missing/)\n"},
+        }
+    )
+    diags = diagnose_markdown_links(ws, ["mentions"])
+    assert diags == [MarkdownLinkDiagnostic("unresolved", "Hub.md", "mentions", "missing/", ())]

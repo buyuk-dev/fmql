@@ -386,6 +386,7 @@ fmql:
     supersedes: slug
     blocked_by: uuid
   diagnose: true       # optional; enables --diagnose by default for this workspace
+  directory_link_indexes: [WORKSPACE.md, index.md, README.md]  # optional; controls [x](dir/) resolution
 ---
 
 # My Workspace
@@ -471,6 +472,40 @@ Resolution rules ([ADR 0015](../../docs/decisions/0015-source-relative-markdown-
 - Missing target: the edge is silently dropped; pass `--diagnose` to surface a stderr warning identifying the source packet and the raw link text.
 
 Parser scope (first iteration): balanced `[...]` and `(...)` only — no nested brackets, no angle-bracket URLs (`[s](<path with spaces>)`), no reference-style links (`[s][ref]` + `[ref]: path`), no autolinks (`<https://…>`). Real vaults rarely hit these; extend in a follow-up if one does.
+
+##### Directory links
+
+A trailing slash on the target — `[gtm](../gtm/)`, `[t](/docs/)`,
+`[mkdocs-style](docs/foo/)` — signals "point at the section inside this
+directory, not a specific file." Resolution probes a workspace-wide ordered
+list of index filenames (`fmql.directory_link_indexes`) inside the resolved
+directory and returns the first match. Default order is `WORKSPACE.md` →
+`index.md` → `README.md`: fmql's own section convention first, then mkdocs /
+GitHub conventions to cover imported vaults without rewriting links.
+
+```markdown
+---
+fmql:
+  directory_link_indexes: [WORKSPACE.md, index.md, README.md]
+---
+```
+
+Composes with the rest of the resolution rules:
+
+- Source-relative: `[gtm](../gtm/)` from `business/competition/reports/foo.md`
+  resolves to `business/gtm/WORKSPACE.md`.
+- Leading `/`: `[t](/docs/)` resolves to `docs/WORKSPACE.md` (or whichever
+  index file matches first) from any source.
+- Walks above the workspace root: same dangling outcome as any other
+  above-root link.
+
+If no configured name matches a file inside the directory, the link dangles
+with a generic "matches no packet" warning. Add a file with one of the
+configured names or extend `directory_link_indexes` to pick up another
+convention. Specifying `directory_link_indexes: [index.md]` flips the
+precedence and ignores `WORKSPACE.md` entirely. See
+[ADR 0016](../../docs/decisions/0016-directory-links-resolve-via-index-list.md)
+for the design rationale.
 
 For the whole reachability closure as structured graph data (not a row set), use `fmql subgraph`. It emits `{nodes, edges}` JSON by default (`--format raw`), or a Cytoscape.js-ready shape with `--format cytoscape`:
 

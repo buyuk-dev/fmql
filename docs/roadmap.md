@@ -11,6 +11,9 @@ Last updated: 2026-05-17.
 | [0029](tasks/0029-wikilinks-support.md) | done | 1 | Wikilink support — body parsing and frontmatter `[[]]` value recognition |
 | [0031](tasks/0031-embed-wikilinks-support.md) | done | 2 | Embed wikilinks (`![[X]]`) as graph edges |
 | [0032](tasks/0032-markdown-inline-links-support.md) | done | 2 | Markdown inline links (`[text](path.md)`) as graph edges |
+| [0033](tasks/0033-pluggable-link-resolution-strategies.md) | open | 3 | Pluggable markdown-link resolution strategies |
+| [0034](tasks/0034-directory-link-resolution.md) | done | 3 | Directory link resolution — `[label](dir/)` resolves to a configured index file |
+| [0035](tasks/0035-kind-specific-link-resolution-diagnostics.md) | open | 3 | Kind-specific markdown-link resolution diagnostics |
 
 ## Phase: cypher (the query language)
 

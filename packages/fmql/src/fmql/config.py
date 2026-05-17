@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from fmql.errors import FmqlError
+from fmql.errors import ConfigError, FmqlError
 from fmql.parser import parse_file
 from fmql.resolvers import resolver_by_name
 from fmql.types import Resolver
@@ -11,6 +11,12 @@ from fmql.types import Resolver
 WORKSPACE_FILE = "WORKSPACE.md"
 FMQL_KEY = "fmql"
 DIAGNOSE_KEY = "diagnose"
+DIRECTORY_LINK_INDEXES_KEY = "directory_link_indexes"
+DEFAULT_DIRECTORY_LINK_INDEXES: tuple[str, ...] = (
+    "WORKSPACE.md",
+    "index.md",
+    "README.md",
+)
 
 
 def load_workspace_config(root: Path) -> dict:
@@ -51,3 +57,34 @@ def read_diagnose_flag(cfg: dict) -> bool:
             f"WORKSPACE.md: fmql.{DIAGNOSE_KEY} must be a boolean, got {type(value).__name__}"
         )
     return value
+
+
+def read_directory_link_indexes(cfg: dict) -> tuple[str, ...]:
+    """Return the workspace's ordered list of directory-link index filenames.
+
+    Defaults to ``("WORKSPACE.md", "index.md", "README.md")`` when the key is
+    absent: ``WORKSPACE.md`` first to honor fmql's section-root convention,
+    ``index.md`` / ``README.md`` to cover imported mkdocs / GitHub-rendered
+    corpora without forcing the author to rewrite their links.
+    """
+    if DIRECTORY_LINK_INDEXES_KEY not in cfg:
+        return DEFAULT_DIRECTORY_LINK_INDEXES
+    value = cfg[DIRECTORY_LINK_INDEXES_KEY]
+    if not isinstance(value, list):
+        raise ConfigError(
+            f"WORKSPACE.md: fmql.{DIRECTORY_LINK_INDEXES_KEY} must be a list, "
+            f"got {type(value).__name__}"
+        )
+    if not value:
+        raise ConfigError(
+            f"WORKSPACE.md: fmql.{DIRECTORY_LINK_INDEXES_KEY} must be a non-empty list"
+        )
+    out: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item:
+            raise ConfigError(
+                f"WORKSPACE.md: fmql.{DIRECTORY_LINK_INDEXES_KEY} items must be "
+                f"non-empty strings, got {item!r}"
+            )
+        out.append(item)
+    return tuple(out)

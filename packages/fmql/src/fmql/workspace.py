@@ -8,6 +8,7 @@ from fmql.config import (
     build_resolvers_from_config,
     load_workspace_config,
     read_diagnose_flag,
+    read_directory_link_indexes,
 )
 from fmql.edges import iter_body_targets_for_field, resolve_item
 from fmql.errors import ParseError
@@ -27,6 +28,7 @@ class Workspace:
         glob: Iterable[str] = ("**/*.md",),
         resolvers: dict[str, Resolver] | None = None,
         default_resolver: Optional[Resolver] = None,
+        directory_link_indexes: Optional[Iterable[str]] = None,
     ) -> None:
         self.root = Path(root).resolve()
         if not self.root.is_dir():
@@ -41,6 +43,10 @@ class Workspace:
             default_resolver = file_default or RelativePathResolver()
         self.default_resolver: Resolver = default_resolver
         self.diagnose_default: bool = read_diagnose_flag(file_cfg)
+        if directory_link_indexes is None:
+            self.directory_link_indexes: tuple[str, ...] = read_directory_link_indexes(file_cfg)
+        else:
+            self.directory_link_indexes = tuple(directory_link_indexes)
         self._field_index: dict[str, dict[Any, list[PacketId]]] = {}
         self._stem_index: Optional[dict[str, list[PacketId]]] = None
         self._reverse_cache: dict[tuple[str, int], dict[PacketId, list[PacketId]]] = {}
