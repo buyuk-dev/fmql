@@ -66,7 +66,7 @@ def iter_body_embed_targets(workspace: "Workspace", pid: PacketId) -> Iterator[P
 def iter_body_markdown_link_targets(workspace: "Workspace", pid: PacketId) -> Iterator[PacketId]:
     """Resolved body markdown-inline-link targets for a packet, dropping danglers."""
     for link in workspace.body_markdown_links(pid):
-        tgt = resolve_markdown_link(link, workspace).target
+        tgt = resolve_markdown_link(link, workspace, pid).target
         if tgt is not None:
             yield tgt
 
@@ -109,7 +109,7 @@ def resolve_item(
         return resolve_wikilink(link, workspace).target
     md_link = match_whole_value_markdown_link(item)
     if md_link is not None:
-        return resolve_markdown_link(md_link, workspace).target
+        return resolve_markdown_link(md_link, workspace, src).target
     return resolver.resolve(item, origin=src, workspace=workspace)
 
 

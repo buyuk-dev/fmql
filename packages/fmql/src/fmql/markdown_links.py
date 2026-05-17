@@ -17,9 +17,16 @@ Parse-time filters (no edge emitted, no diagnostic noise):
 - Anchor-only: target reduces to empty after stripping ``#…`` / ``?…``.
 - Empty: target is empty after whitespace trim.
 
-Resolution is path-form by syntax: ``[label](path)`` *is* path-shaped.
-Workspace-relative POSIX lookup, ``.md`` appended if absent, percent-escapes
-decoded via :func:`urllib.parse.unquote` (Obsidian doesn't percent-encode
+Resolution is path-form by syntax: ``[label](path)`` *is* path-shaped. Per
+ADR 0015 the path is **source-relative** by default (CommonMark / GitHub /
+mkdocs / Obsidian convention): the target is joined with the source packet's
+parent directory and normalized (``.`` dropped, ``..`` pops a segment).
+A leading ``/`` switches to workspace-root anchoring — ``[x](/foo.md)``
+resolves to ``foo.md`` from the workspace root. ``.md`` is appended only when
+the target's last segment has no extension (``[x](Note)`` → ``Note.md``;
+``[x](photo.png)`` is left alone — non-markdown attachments dangle rather
+than getting mangled into ``photo.png.md``). Percent-escapes are decoded
+via :func:`urllib.parse.unquote` (Obsidian doesn't percent-encode
 wikilinks; this is markdown-link-specific).
 
 First-iteration scope per task 0032: balanced ``[...]`` / ``(...)``, no nested
@@ -31,7 +38,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Optional
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, Any, Iterable, Optional
 from urllib.parse import unquote
 
 from fmql.types import PacketId
@@ -59,6 +67,10 @@ class MarkdownLinkResolution:
 def _normalize_target(raw: str) -> str:
     # Order: external check before fragment strip (so http://x#y is external);
     # fragment strip before unquote (so %23 doesn't get mistaken for #).
+    # ``.md`` is appended only when the target's last segment has no
+    # extension — ``Note`` → ``Note.md`` (markdown shorthand) but
+    # ``photo.png`` / ``script.py`` are left alone so they resolve as
+    # dangling instead of getting mangled into ``photo.png.md``.
     stripped = raw.strip()
     if not stripped:
         return ""
@@ -68,7 +80,8 @@ def _normalize_target(raw: str) -> str:
     if not path:
         return ""
     decoded = unquote(path)
-    if not decoded.endswith(".md"):
+    last_segment = decoded.rsplit("/", 1)[-1]
+    if "." not in last_segment:
         decoded = decoded + ".md"
     return decoded
 
@@ -100,13 +113,52 @@ def match_whole_value_markdown_link(value: Any) -> Optional[MarkdownLinkTarget]:
     return _from_match(m.group(2))
 
 
+def _normalize_relative_segments(parts: Iterable[str]) -> Optional[str]:
+    """Collapse ``.`` and ``..`` segments POSIX-style. ``None`` if walking above root."""
+    out: list[str] = []
+    for part in parts:
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not out:
+                return None
+            out.pop()
+            continue
+        out.append(part)
+    return "/".join(out)
+
+
 def resolve_markdown_link(
-    link: MarkdownLinkTarget, workspace: "Workspace"
+    link: MarkdownLinkTarget,
+    workspace: "Workspace",
+    source_pid: PacketId,
 ) -> MarkdownLinkResolution:
-    """Resolve a markdown inline link to a packet id via direct path lookup."""
+    """Resolve a markdown inline link to a packet id (ADR 0015).
+
+    - Leading ``/``: strip, look up workspace-rooted (``[x](/foo.md)`` →
+      ``foo.md``).
+    - Otherwise: source-relative. The target is joined with the parent
+      directory of ``source_pid`` and segment-normalized (``.`` dropped,
+      ``..`` pops one segment). A walk that pops past the workspace root
+      returns no candidates.
+
+    Returns a :class:`MarkdownLinkResolution` with at most one candidate —
+    markdown links are unambiguous by syntax (path-form), so there is no
+    basename fallback or alphabetical tiebreak.
+    """
     target = link.target
     if not target:
         return MarkdownLinkResolution(target=None, candidates=())
-    if target in workspace.packets:
-        return MarkdownLinkResolution(target=target, candidates=(target,))
+
+    if target.startswith("/"):
+        resolved = target.lstrip("/")
+    else:
+        combined = PurePosixPath(source_pid).parent / target
+        normalized = _normalize_relative_segments(combined.parts)
+        if normalized is None:
+            return MarkdownLinkResolution(target=None, candidates=())
+        resolved = normalized
+
+    if resolved in workspace.packets:
+        return MarkdownLinkResolution(target=resolved, candidates=(resolved,))
     return MarkdownLinkResolution(target=None, candidates=())

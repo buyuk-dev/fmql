@@ -65,6 +65,56 @@ def test_anchor_only_yields_no_edge(make_workspace):
     assert follow(ws, ["Hub.md"], field="mentions", depth=1) == []
 
 
+def test_follow_mentions_source_relative_from_nested_dir(make_workspace):
+    # Nested source linking by relative path — ADR 0015 source-relative rule.
+    # `[r](agents/researcher.md)` from `business/competition/WORKSPACE.md`
+    # resolves to `business/competition/agents/researcher.md`.
+    ws = make_workspace(
+        {
+            "business/competition/WORKSPACE.md": {
+                "frontmatter": None,
+                "body": "see [r](agents/researcher.md)\n",
+            },
+            "business/competition/agents/researcher.md": {
+                "frontmatter": None,
+                "body": "r\n",
+            },
+        }
+    )
+    result = follow(ws, ["business/competition/WORKSPACE.md"], field="mentions", depth=1)
+    assert result == ["business/competition/agents/researcher.md"]
+
+
+def test_follow_mentions_source_relative_dotdot(make_workspace):
+    # `../../notes/x.md` walks up two levels from the source's parent.
+    ws = make_workspace(
+        {
+            "business/notes/strategy.md": {"frontmatter": None, "body": "s\n"},
+            "business/competition/reports/openai.md": {
+                "frontmatter": None,
+                "body": "context: [s](../../notes/strategy.md)\n",
+            },
+        }
+    )
+    result = follow(ws, ["business/competition/reports/openai.md"], field="mentions", depth=1)
+    assert result == ["business/notes/strategy.md"]
+
+
+def test_follow_mentions_leading_slash_workspace_rooted(make_workspace):
+    # Leading `/` flips to workspace-root anchoring even from a nested source.
+    ws = make_workspace(
+        {
+            "TopLevel.md": {"frontmatter": None, "body": "t\n"},
+            "deep/nested/Hub.md": {
+                "frontmatter": None,
+                "body": "root: [t](/TopLevel.md)\n",
+            },
+        }
+    )
+    result = follow(ws, ["deep/nested/Hub.md"], field="mentions", depth=1)
+    assert result == ["TopLevel.md"]
+
+
 def test_follow_mentions_reverse_includes_markdown_link_sources(obsidian_vault_ws):
     # Strategy.md is referenced by Index.md (wikilink) and MdLinks.md (markdown
     # link); both contribute to reverse mentions adjacency under the union.

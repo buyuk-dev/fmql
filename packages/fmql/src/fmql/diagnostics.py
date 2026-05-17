@@ -173,7 +173,7 @@ def diagnose_markdown_links(
     out: list[MarkdownLinkDiagnostic] = []
 
     def _record(src: PacketId, field: str, link) -> None:
-        res = resolve_markdown_link(link, workspace)
+        res = resolve_markdown_link(link, workspace, src)
         if not res.candidates:
             out.append(MarkdownLinkDiagnostic("unresolved", src, field, link.raw, ()))
         elif len(res.candidates) > 1:

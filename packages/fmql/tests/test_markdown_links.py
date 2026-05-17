@@ -34,6 +34,26 @@ def test_parse_extensionless_appends_md():
     assert link.target == "Notebook.md"
 
 
+def test_parse_non_md_extension_left_alone():
+    # Non-markdown attachments (PDFs, scripts, images) keep their extension
+    # rather than getting mangled into `.pdf.md` / `.py.md`. They won't
+    # resolve (fmql indexes `.md` only), but the dangling diagnostic shows
+    # the path the user actually wrote.
+    [link] = parse_body_markdown_links("see [profile](Michal.pdf)")
+    assert link.target == "Michal.pdf"
+    [link] = parse_body_markdown_links("see [script](runtime.py)")
+    assert link.target == "runtime.py"
+    [link] = parse_body_markdown_links("see [img](diagram.svg)")
+    assert link.target == "diagram.svg"
+
+
+def test_parse_extension_in_nested_path():
+    # Extension detection looks at the last segment only — a `.` in an
+    # intermediate directory doesn't suppress the `.md` append.
+    [link] = parse_body_markdown_links("see [n](path.with.dots/Note)")
+    assert link.target == "path.with.dots/Note.md"
+
+
 def test_parse_percent_encoded_path_decoded():
     [link] = parse_body_markdown_links("see [note](My%20Note.md)")
     assert link.raw == "My%20Note.md"
@@ -137,18 +157,21 @@ def test_match_whole_value_percent_encoded():
 def test_resolve_path_form_with_md(make_workspace):
     ws = make_workspace({"Strategy.md": {"frontmatter": None, "body": "s\n"}})
     link = MarkdownLinkTarget(raw="Strategy.md", target="Strategy.md")
-    res = resolve_markdown_link(link, ws)
+    res = resolve_markdown_link(link, ws, "Source.md")
     assert res == MarkdownLinkResolution(target="Strategy.md", candidates=("Strategy.md",))
 
 
 def test_resolve_missing_returns_empty(make_workspace):
     ws = make_workspace({"Other.md": {"frontmatter": None, "body": "o\n"}})
     link = MarkdownLinkTarget(raw="Missing.md", target="Missing.md")
-    res = resolve_markdown_link(link, ws)
+    res = resolve_markdown_link(link, ws, "Source.md")
     assert res == MarkdownLinkResolution(target=None, candidates=())
 
 
 def test_resolve_nested_path(make_workspace):
+    # Source at workspace root resolving `folder/Note.md` is the same under
+    # both rules — pinning that source-relative resolution from the root is
+    # the equivalent of workspace-rooted lookup.
     ws = make_workspace(
         {
             "folder/Note.md": {"frontmatter": None, "body": "n\n"},
@@ -156,7 +179,7 @@ def test_resolve_nested_path(make_workspace):
         }
     )
     link = MarkdownLinkTarget(raw="folder/Note.md", target="folder/Note.md")
-    res = resolve_markdown_link(link, ws)
+    res = resolve_markdown_link(link, ws, "OtherNote.md")
     assert res.target == "folder/Note.md"
 
 
@@ -165,7 +188,7 @@ def test_resolve_percent_decoded_path(make_workspace):
     # up the decoded form.
     ws = make_workspace({"My Note.md": {"frontmatter": None, "body": "n\n"}})
     link = MarkdownLinkTarget(raw="My%20Note.md", target="My Note.md")
-    res = resolve_markdown_link(link, ws)
+    res = resolve_markdown_link(link, ws, "Source.md")
     assert res.target == "My Note.md"
 
 
@@ -173,8 +196,89 @@ def test_resolve_does_not_fall_back_to_basename(make_workspace):
     # Wikilinks default to basename-stem lookup; markdown links don't.
     # `[s](Strategy)` is normalized to `Strategy.md` which IS a direct path
     # lookup — there's no separate stem fallback. The pin here: a packet at
-    # `nested/Strategy.md` is NOT reachable from `[s](Strategy)`.
+    # `nested/Strategy.md` is NOT reachable from `[s](Strategy)` (source at
+    # root resolves to `Strategy.md` at root, which doesn't exist).
     ws = make_workspace({"nested/Strategy.md": {"frontmatter": None, "body": "s\n"}})
     link = MarkdownLinkTarget(raw="Strategy", target="Strategy.md")
-    res = resolve_markdown_link(link, ws)
+    res = resolve_markdown_link(link, ws, "Source.md")
+    assert res.target is None
+
+
+# ---- ADR 0015: source-relative resolution ----
+
+
+def test_resolve_source_relative_sibling(make_workspace):
+    # Source in subdir links to a sibling — workspace-rooted lookup of the
+    # bare target would fail; source-relative succeeds.
+    ws = make_workspace(
+        {
+            "competition/WORKSPACE.md": {"frontmatter": None, "body": "ws\n"},
+            "competition/agents/researcher.md": {"frontmatter": None, "body": "r\n"},
+        }
+    )
+    link = MarkdownLinkTarget(raw="agents/researcher.md", target="agents/researcher.md")
+    res = resolve_markdown_link(link, ws, "competition/WORKSPACE.md")
+    assert res.target == "competition/agents/researcher.md"
+
+
+def test_resolve_source_relative_dotdot(make_workspace):
+    # `../../notes/x.md` from a nested file resolves by walking up two levels.
+    ws = make_workspace(
+        {
+            "business/notes/strategy.md": {"frontmatter": None, "body": "s\n"},
+            "business/competition/reports/openai.md": {"frontmatter": None, "body": "o\n"},
+        }
+    )
+    link = MarkdownLinkTarget(raw="../../notes/strategy.md", target="../../notes/strategy.md")
+    res = resolve_markdown_link(link, ws, "business/competition/reports/openai.md")
+    assert res.target == "business/notes/strategy.md"
+
+
+def test_resolve_source_relative_dot_slash(make_workspace):
+    # `./Note.md` is equivalent to `Note.md` — explicit current-directory.
+    ws = make_workspace(
+        {
+            "folder/Hub.md": {"frontmatter": None, "body": "h\n"},
+            "folder/Note.md": {"frontmatter": None, "body": "n\n"},
+        }
+    )
+    link = MarkdownLinkTarget(raw="./Note.md", target="./Note.md")
+    res = resolve_markdown_link(link, ws, "folder/Hub.md")
+    assert res.target == "folder/Note.md"
+
+
+def test_resolve_leading_slash_workspace_rooted(make_workspace):
+    # Leading `/` flips back to workspace-root anchoring regardless of source.
+    ws = make_workspace(
+        {
+            "folder/Hub.md": {"frontmatter": None, "body": "h\n"},
+            "TopLevel.md": {"frontmatter": None, "body": "t\n"},
+        }
+    )
+    link = MarkdownLinkTarget(raw="/TopLevel.md", target="/TopLevel.md")
+    res = resolve_markdown_link(link, ws, "folder/Hub.md")
+    assert res.target == "TopLevel.md"
+
+
+def test_resolve_walks_above_workspace_root_returns_none(make_workspace):
+    # `..` from a root-level source pops past the workspace root — no resolution.
+    ws = make_workspace({"Hub.md": {"frontmatter": None, "body": "h\n"}})
+    link = MarkdownLinkTarget(raw="../Outside.md", target="../Outside.md")
+    res = resolve_markdown_link(link, ws, "Hub.md")
+    assert res.target is None
+    assert res.candidates == ()
+
+
+def test_resolve_workspace_rooted_target_is_not_source_relative(make_workspace):
+    # Pin: a bare target (no leading `/`) is *not* interpreted as workspace-
+    # rooted when the source is in a subdirectory. `[x](agents/researcher.md)`
+    # from `business/WORKSPACE.md` does NOT find a top-level `agents/researcher.md`.
+    ws = make_workspace(
+        {
+            "business/WORKSPACE.md": {"frontmatter": None, "body": "w\n"},
+            "agents/researcher.md": {"frontmatter": None, "body": "r\n"},
+        }
+    )
+    link = MarkdownLinkTarget(raw="agents/researcher.md", target="agents/researcher.md")
+    res = resolve_markdown_link(link, ws, "business/WORKSPACE.md")
     assert res.target is None

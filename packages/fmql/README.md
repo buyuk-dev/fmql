@@ -459,9 +459,13 @@ Parse-time exclusions (no edge, no diagnostic noise):
 - **Anchor-only**: target reduces to empty after stripping `#…` / `?…`. `[top](#heading)` produces no edge.
 - **Image syntax**: `![label](image.png)` — a leading `!` flips this to image embedding, which is out of scope.
 
-Resolution rules:
+Resolution rules ([ADR 0015](../../docs/decisions/0015-source-relative-markdown-link-resolution.md)):
 
-- `[label](path)` is path-shaped by syntax. Resolution is a workspace-relative POSIX lookup (no basename-stem fallback — that's a wikilink convention). `.md` is appended if absent: `[s](Note)` resolves to `Note.md`.
+- **Source-relative by default.** `[label](path)` resolves relative to the directory of the file containing the link — same convention as GitHub, mkdocs, Obsidian, and every CommonMark renderer. `[r](agents/researcher.md)` in `business/competition/WORKSPACE.md` resolves to `business/competition/agents/researcher.md`.
+- **`..` walks up.** `[s](../../notes/strategy.md)` from `business/competition/reports/openai.md` resolves to `business/notes/strategy.md`. A walk that pops past the workspace root is dangling.
+- **Leading `/` is workspace-root anchored.** `[t](/TopLevel.md)` from any source resolves to `TopLevel.md` at the workspace root.
+- **No basename-stem fallback.** Markdown link syntax is unambiguously path-form; there's no `[[Strategy]]`-style "find any packet whose basename is Strategy." A missing path is just dangling.
+- `.md` is appended only when the last path segment has no extension: `[s](Note)` resolves to `Note.md` (from the source dir), but `[s](photo.png)` and `[s](script.py)` keep their extensions and dangle (fmql indexes `.md` only).
 - `[s](Note.md#section)` and `[s](Note.md?x=1)` strip the fragment/query and resolve to the file.
 - Percent-encoded paths are decoded via `urllib.parse.unquote` before lookup: `[note](My%20Note.md)` resolves to `My Note.md`. (Wikilinks aren't percent-decoded — Obsidian doesn't encode them.)
 - Missing target: the edge is silently dropped; pass `--diagnose` to surface a stderr warning identifying the source packet and the raw link text.

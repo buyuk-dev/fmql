@@ -4,7 +4,10 @@ title: Markdown inline links (`[label](path.md)`) fuse with wikilinks under `men
 status: accepted
 date: 2026-05-17
 context_task: 0032
+superseded_in_part_by: 0015
 ---
+
+> **Note:** The resolution rule in section 2 ("Path-form resolution only — no basename fallback") has been superseded by ADR [0015](0015-source-relative-markdown-link-resolution.md). The workspace-rooted membership check it specified resolves no real-world markdown link correctly when the source file isn't at the workspace root; ADR 0015 replaces it with source-relative resolution + leading-`/` workspace-root. The other sections (union with `mentions`, separate `MarkdownLinkDiagnostic`, percent-decoding) still stand.
 
 ## Context
 
