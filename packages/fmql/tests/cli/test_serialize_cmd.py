@@ -72,6 +72,53 @@ def test_serialize_invalid_yaml_frontmatter(tmp_path: Path):
     assert result.exit_code == 2
 
 
+def test_serialize_with_workspace_normalizes_absolute_inside(tmp_path: Path):
+    src = "---\ntitle: Inside\n---\nbody\n"
+    f = tmp_path / "tasks" / "today.md"
+    f.parent.mkdir()
+    f.write_text(src, encoding="utf-8")
+    runner = CliRunner()
+    result = runner.invoke(app, ["serialize", str(f), "-w", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload == {"header": {"title": "Inside"}, "body": "body\n"}
+
+
+def test_serialize_with_workspace_rejects_absolute_outside(tmp_path: Path):
+    outside = tmp_path.parent / "outside.md"
+    outside.write_text("---\n---\nbody\n", encoding="utf-8")
+    try:
+        runner = CliRunner()
+        result = runner.invoke(app, ["serialize", str(outside), "-w", str(tmp_path)])
+        assert result.exit_code == 2
+        assert "outside workspace" in (result.stderr or result.output)
+    finally:
+        outside.unlink()
+
+
+def test_serialize_with_workspace_resolves_relative_against_cwd(tmp_path: Path, monkeypatch):
+    f = tmp_path / "notes" / "rel.md"
+    f.parent.mkdir()
+    f.write_text("---\ntitle: Rel\n---\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path / "notes")
+    runner = CliRunner()
+    result = runner.invoke(app, ["serialize", "rel.md", "-w", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["header"] == {"title": "Rel"}
+
+
+def test_serialize_without_workspace_preserves_legacy_behavior(tmp_path: Path):
+    src = "---\ntitle: Legacy\n---\nbody\n"
+    f = tmp_path / "legacy.md"
+    f.write_text(src, encoding="utf-8")
+    runner = CliRunner()
+    result = runner.invoke(app, ["serialize", str(f)])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload == {"header": {"title": "Legacy"}, "body": "body\n"}
+
+
 def test_serialize_non_string_scalars_in_json(tmp_path: Path):
     src = (
         "---\n"

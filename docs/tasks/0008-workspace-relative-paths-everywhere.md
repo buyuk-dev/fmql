@@ -1,10 +1,10 @@
 ---
 id: 0008
 title: Make every CLI path workspace-relative — args, stdin, outputs
-status: todo
+status: done
 priority: 1
 created: 2026-04-29
-updated: 2026-04-29
+updated: 2026-05-18
 tags: [cli, ux, workspace]
 depends_on:
   - 0004-workspace-target-ergonomics

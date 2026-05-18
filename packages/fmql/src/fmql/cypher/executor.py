@@ -62,9 +62,14 @@ def compile_cypher(text: str, workspace: Workspace) -> CypherResult:
     return execution.result
 
 
-def compile_cypher_ast(ast: CypherAST, workspace: Workspace) -> CypherExecution:
+def compile_cypher_ast(
+    ast: CypherAST,
+    workspace: Workspace,
+    *,
+    pre_filter_ids: Optional[frozenset[PacketId]] = None,
+) -> CypherExecution:
     _validate(ast)
-    bindings = _enumerate(workspace, ast.pattern)
+    bindings = _enumerate(workspace, ast.pattern, pre_filter_ids=pre_filter_ids)
     if ast.where is not None:
         bindings = [
             b
@@ -212,9 +217,17 @@ def _check_listcomp_pred_vars(expr: ExprNode, declared: set[str]) -> None:
         _check_listcomp_pred_vars(expr.item, declared)
 
 
-def _enumerate(workspace: Workspace, pattern: Pattern) -> list[Binding]:
+def _enumerate(
+    workspace: Workspace,
+    pattern: Pattern,
+    *,
+    pre_filter_ids: Optional[frozenset[PacketId]] = None,
+) -> list[Binding]:
     first = pattern.nodes[0].var
-    bindings: list[Binding] = [{first: pid} for pid in sorted(workspace.packets)]
+    candidates: list[PacketId] = sorted(workspace.packets)
+    if pre_filter_ids is not None:
+        candidates = [pid for pid in candidates if pid in pre_filter_ids]
+    bindings: list[Binding] = [{first: pid} for pid in candidates]
     for i, rel in enumerate(pattern.rels):
         src_var = pattern.nodes[i].var
         tgt_var = pattern.nodes[i + 1].var

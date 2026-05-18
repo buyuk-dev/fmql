@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Iterator, Optional, Union
+from typing import TYPE_CHECKING, Any, Iterable, Iterator, Optional, Union
 
 from fmql.filters import Predicate, match, parse_kwargs
 from fmql.ordering import OrderKey, apply_order
@@ -105,6 +105,17 @@ class Query:
     workspace: Workspace
     _stages: tuple[Stage, ...] = field(default_factory=tuple)
     _order_by: tuple[OrderKey, ...] = field(default_factory=tuple)
+
+    @classmethod
+    def from_ids(cls, workspace: Workspace, ids: Iterable[PacketId]) -> "Query":
+        """Build a Query seeded with a fixed packet-id set.
+
+        Equivalent to chaining an :class:`IdSetStage` onto an empty Query;
+        intended for callers (CLI stdin handlers, tests) that already have a
+        concrete id set and don't want to round-trip through Cypher parsing.
+        """
+        stage = IdSetStage(ids=frozenset(ids))
+        return cls(workspace, (stage,))
 
     def where(self, **kwargs: Any) -> "Query":
         preds = parse_kwargs(kwargs)

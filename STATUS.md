@@ -1,50 +1,60 @@
 ---
-session_id: 8a69d953-0b1c-4f71-8e9c-d4183b4d8fb9
-task_id: '0007'
-branch: feature/describe-on-resolver-mismatch
+session_id: fd96918a-3978-4acd-ba82-88a9e258aae4
+task_id: '0008'
+branch: feature/workspace-relative-paths-everywhere
 phase: done
-started: '2026-05-18T19:47:44Z'
+started: '2026-05-18T20:16:22Z'
 ---
-Task **0007 — Surface `fmql describe` output on resolver mismatch** finalized.
+Task **0008 — Make every CLI path workspace-relative (args, stdin, outputs)** finalized.
 
-Branch: `feature/describe-on-resolver-mismatch`. Plan: `~/.claude/plans/get-started-on-task-pure-otter.md`. ADR: [`docs/decisions/0018-subgraph-emits-resolver-warnings-unconditionally.md`](docs/decisions/0018-subgraph-emits-resolver-warnings-unconditionally.md).
+Branch: `feature/workspace-relative-paths-everywhere`. Plan: `~/.claude/plans/get-started-on-task-fluffy-sun.md`. ADR: [`docs/decisions/0019-cli-stdin-dash-reads-packet-ids.md`](docs/decisions/0019-cli-stdin-dash-reads-packet-ids.md).
 
 ## Outcome
 
-- **`packages/fmql/src/fmql/diagnostics.py`** — `FieldMismatch` gained two fields with defaults: `observed_kind: Optional[str] = None` (uniform inner-element type name like `"int"`/`"str"`, or `"mixed"` when inner types diverge) and `observed_in_list: bool = False` (True iff any populated packet's raw value was list/tuple-shaped). `diagnose_field` already tracked `first_kind`/`kinds_uniform`; added a `saw_list` flag that flips True whenever the raw value is a list/tuple, and threads both into the constructor. `format_warning` now inserts an `  observed as list[int] in N packet(s)` (or `int` for scalar, `list[mixed]` for divergent inner types) line right after the header, before `sample:`. Reuses the already-collected single-pass data — no second workspace scan.
+- **New `packages/fmql/src/fmql/cli/_paths.py`** — `normalize_to_workspace(raw, *, workspace_root, cwd=None)` returns a workspace-relative POSIX string (POSIX form, no `./` prefix, never absolute), erroring with `FmqlError` when the path resolves outside the workspace root. Symlinks are followed on both sides so a symlinked-into-workspace absolute path normalizes correctly. `read_packet_ids_from_stdin(workspace_root, *, stream=sys.stdin, cwd=None)` reads one path per line, skipping blanks and `#` comments, deduping order-preservingly, defaulting `cwd` to `workspace_root` so pipelines round-trip regardless of process cwd. Internal `_normalize` helper takes a pre-resolved root so the loop resolves once per stream, not once per line. Module-level `STDIN_PATHS_MARKER = "-"` constant shared across CLI entry points.
 
-- **`packages/fmql/src/fmql/cli/cmd_subgraph.py`** — dropped the `--diagnose: bool` parameter; switched the import from `maybe_emit_warnings` to `emit_resolver_warnings` and call it unconditionally. `subgraph`'s whole purpose is edge traversal, so silent mismatches defeated the command's job; ADR 0018 captures the rationale and rejects the no-op / hidden-flag alternatives. `query` and `update` keep the existing `--diagnose` opt-in unchanged.
+- **`packages/fmql/src/fmql/cli/cmd_query.py`** — special-cases `query == "-"` (after workspace resolution, before `parse_cypher`) to dispatch into the new `_run_stdin_query` helper. Stdin path reads ids, builds a `Query.from_ids(ws, ids)` directly, then chains `--follow` / `--search` / `--limit` exactly as the regular query path does. `--format` defaults to `paths` in stdin mode (matches input shape). Replaced the leaky `Query(ws, _stages=(IdSetStage(...),))` constructor call at the existing `use_query_path` branch with `Query.from_ids` too.
 
-- **`packages/fmql/src/fmql/cli/main.py`** — added an `epilog=` to the top-level `typer.Typer(...)` pointing users at `fmql describe -w <workspace>` as the canonical way to inspect frontmatter fields and value types. Verified against the installed Typer 0.12+ source (`typer/main.py:297` shows `epilog` is a supported parameter).
+- **`packages/fmql/src/fmql/cli/cmd_update.py`** — added optional second positional `stdin_marker: Optional[str]`. Anything other than `-` raises a clear `FmqlError`. When `-`, reads ids via `read_packet_ids_from_stdin` and passes them as `pre_filter_ids` to `compile_cypher_ast`. The Cypher (still required to contain `SET`/`REMOVE`) stays in the first positional; stdin only intersects the MATCH anchor.
 
-- **README** (`packages/fmql/README.md`) — three edits: (1) the `--diagnose` flag row at line 127 now scopes the flag to `query` and notes `subgraph` emits unconditionally; (2) the resolver-mismatch paragraph at line 372 calls out the inline `observed as list[int] in 17 packets` summary, the unconditional-on-subgraph behavior, and points at `fmql describe` as the standalone equivalent; (3) the `Aggregation & describe` section at line 578 reframes `describe` as "the canonical way to introspect what's in a workspace" with a cross-link to the resolver-mismatch flow.
+- **`packages/fmql/src/fmql/cypher/executor.py`** — `compile_cypher_ast` and `_enumerate` gained a keyword-only `pre_filter_ids: Optional[frozenset[PacketId]] = None`. When set, `_enumerate` intersects the anchor candidate set (sorted by id, order-preserving) with the filter before edge expansion. Additive change; default is `None`, no existing caller affected.
 
-- **ADR 0018 (`docs/decisions/0018-subgraph-emits-resolver-warnings-unconditionally.md`)** — three decisions captured: (1) `subgraph` emits resolver-mismatch warnings unconditionally, dropping the `--diagnose` flag; (2) `query` and `update` keep the existing opt-in; (3) the new `observed as ...` summary rides on the existing warning shape, not a separate channel. Four alternatives considered (no-op flag, hidden flag, split helper for resolver-only emission, default-True with explicit opt-out) — all rejected with rationale.
+- **`packages/fmql/src/fmql/cli/cmd_serialize.py`** — added `--workspace/-w` option. With `-w`, the positional path is normalized through `normalize_to_workspace`; out-of-workspace absolutes fail clean. Without `-w`, the legacy "open whatever path you got" behavior is preserved so existing scripts that pipe arbitrary absolute paths still work. New `_resolve_serialize_target` helper carries the carve-out logic.
 
-- **Tests:**
-  - `tests/test_diagnostics.py` (+2 parametrized tests, 6 instances): three shared workspace specs (`_LIST_INT_SPEC`, `_SCALAR_INT_SPEC`, `_MIXED_LIST_SPEC`) drive `test_field_mismatch_observed_shape` (pins `observed_kind`/`observed_in_list`) and `test_format_warning_includes_observed_as_line` (pins the `observed as ...` substring). Each parametrize block has three cases with explicit `ids=["list_of_int", "scalar_int", "mixed_list"]`.
-  - `tests/cli/test_subgraph_cmd.py` (−2 tests, +1 assertion): removed `test_subgraph_no_diagnose_flag_is_silent` and `test_subgraph_diagnose_via_workspace_md` (both encoded the old gated behavior that no longer exists); `test_subgraph_resolver_mismatch_emits_warning` now invokes without `--diagnose` and adds an `"observed as" in result.stderr` assertion to pin the new summary line; `test_subgraph_warning_fires_on_partial_mismatch_with_nonempty_edges` drops the now-rejected `--diagnose` flag while keeping its behavioral assertions.
-  - Existing `test_format_warning_includes_sample_and_fix` stays green — the warning still starts with `warning:` and still contains `sample:`, `fmql:`, and `depends_on: id`.
+- **`packages/fmql/src/fmql/query.py`** — new `Query.from_ids(workspace, ids)` classmethod wrapping the `IdSetStage` construction. Removes the `_stages=(IdSetStage(...),)` leaky-abstraction pattern at two CLI call sites and provides a proper public seam for tests and stdin handlers.
 
-- **Workflow housekeeping:** archived prior STATUS body (task 0035 outcome) to `docs/changelog/0016.md`; flipped task 0007 to `in-progress` with today's date (2026-05-18).
+- **README** (`packages/fmql/README.md`) — new "Workspace-relative paths everywhere" subsection in the CLI reference describing the three-surface rule (positional, stdin, output) and the two stdin pipelines (`query → query`, `query → update`). Serialize row in the surface table updated to note `-w` is optional. Cross-link to ADR 0019.
+
+- **ADR 0019 (`docs/decisions/0019-cli-stdin-dash-reads-packet-ids.md`)** — five decisions captured: (1) `-` reads packet ids, not Cypher text; (2) `fmql update '<CYPHER>' -` intersects on the anchor variable, SET stays explicit; (3) lenient blanks/`#`-comments on stdin; (4) stdin relative paths default to workspace-rooted (not cwd-rooted) for cwd-independent round-trips; (5) out-of-workspace fails loud, in-workspace-but-no-packet silently drops. Five alternatives explicitly rejected with rationale.
+
+- **Tests (+37):**
+  - `tests/cli/test_paths.py` (new, 14 tests) — `normalize_to_workspace`: abs-inside / abs-outside / relative-against-cwd / `..` inside ws / `..` escaping ws / POSIX form / no `./` prefix / empty / workspace root rejection / symlink resolution. `read_packet_ids_from_stdin`: blank+`#` skip / dedupe order / outside error / empty stream / absolute inside / workspace-root cwd default (with `monkeypatch.chdir` to verify cwd independence).
+  - `tests/cli/test_query_stdin.py` (new, 9 tests) — emit-same-ids round-trip / cwd-independent round-trip (chdir twice) / absolute paths on stdin / blank+comment skip / empty stdin / outside-workspace error / silent drop of missing packets / `--format json` / `--limit` cap / chains with `--follow`.
+  - `tests/cli/test_update_stdin.py` (new, 7 tests) — writes-only-listed-packets / intersect-with-WHERE / non-stdin invocation back-compat / outside-workspace error / non-dash second positional rejected / query→update pipeline / empty stdin no-op.
+  - `tests/cli/test_serialize_cmd.py` (+4 tests) — `-w` normalizes absolute inside / `-w` rejects absolute outside / `-w` resolves relative against cwd / legacy back-compat (no `-w` + absolute opens directly).
+
+- **Workflow housekeeping:** archived prior STATUS body (task 0007 outcome) to `docs/changelog/0017.md`; flipped task 0008 to `done` (2026-05-18); updated `docs/roadmap.md` Phase: workspace row.
 
 ## Notes
 
-- **CLI break on `subgraph` is small and visible.** Scripts passing `--diagnose` to `subgraph` will fail with Typer's "no such option" error. The behavior they were after (warnings emitted) is now the default. No deprecation period: a no-op flag would clutter `--help` for everyone forever; the fix on the user side is to drop one flag. Captured as a consequence in ADR 0018.
+- **Stdin relative paths default to workspace-rooted, not cwd-rooted, by design.** The spec's round-trip example demands cwd-independence between piping commands. The source emits workspace-relative ids; the sink interprets the same frame. Pinned in ADR 0019 §4 and `read_packet_ids_from_stdin`'s docstring. Positional CLI args keep the conventional cwd-rooted interpretation since they're shell-typed.
 
-- **`emit_resolver_warnings` bundles three channels (resolver / wikilink / markdown-link), all three now unconditional on `subgraph`.** Acceptable per ADR 0018: subgraph traverses references, so unresolved wikilinks and markdown links in the seed set are squarely on-topic. Users debugging "why no edges?" want every channel's signal at once.
+- **Stdin filter intersects on the anchor variable only.** For `fmql update '<MATCH (a)-[:f]->(b) SET ...>' -`, the stdin ids constrain `a`; `b` enumerates from edge traversal as usual. Filtering every bound var's pid would refuse legitimate edge fan-out. Captured in ADR 0019 §"Consequences" and the rejected alternative.
 
-- **`observed_kind = "mixed"` covers two cases.** When `kinds_uniform` is False (e.g. `[1, "nope"]` — different inner types) and when `first_kind` is `None` (no unresolved items collected — shouldn't happen if `populated_packets > 0` and `resolved_values < total_values`, but the default-empty fallthrough is safe). The format line reads `list[mixed]` or `mixed` per the outer shape.
+- **`fmql serialize` keeps the no-`-w` carve-out** rather than always demanding a workspace. Serialize is a per-document utility (no Workspace scan), and existing scripts pipe arbitrary absolute paths into it. The carve-out is one branch in `_resolve_serialize_target`; the new rule kicks in only when the user explicitly opts in via `-w`.
 
-- **Type observation reuses `diagnose_field`'s existing single-pass scan rather than calling `describe(ws)`.** `describe(ws)` would be a second full workspace scan (it builds the WorkspaceStats for every field, not just the one we care about) and would gate type information behind a separate code path. The shared `type_name()` helper means the type strings (`int`, `str`, `list`, …) are identical to what `fmql describe` emits — so cross-referencing them is trivially consistent.
+- **`--out` / `--index` (index/search) backend locations stay opaque** — backends may accept URIs (`sqlite:///…`), not just paths. Normalizing them would be wrong. Documented in the audit table; no code change.
 
-- **Out of scope (deferred / not needed):**
-  - Enumerating all built-in resolver names (`resolvers tried: id, slug, path`) in the warning. The current code tries exactly one resolver (the bound one); listing siblings would either misrepresent ("tried" implies "attempted and failed") or duplicate what `fmql --help` already shows. The task example phrasing was illustrative.
-  - A `--no-diagnose` escape hatch for `subgraph`. The scan is cheap relative to the traversal itself; if real workloads ever surface latency, a per-field opt-out (`--skip-diagnose blocked_by`) is the right shape — not restoring the all-or-nothing flag.
-  - Subcommand-level epilogs. The top-level `fmql --help` is the front door; subcommand epilogs would duplicate without adding value.
+- **`compile_cypher_ast`'s new `pre_filter_ids` is additive and keyword-only.** Only `cmd_update.py` passes it today. Verified `fmql-semantic` doesn't call this function — change scope is internal to `fmql`.
+
+- **Simplify pass landed three real cleanups before finalize:** (1) deduplicated `STDIN_PATHS_MARKER` across cmd_query and cmd_update into `_paths.py`; (2) added `Query.from_ids` public factory replacing `Query(ws, _stages=(IdSetStage(...),))` at two CLI call sites; (3) hoisted `workspace_root.resolve()` out of the stdin loop via a private `_normalize` helper. The `_resolve_lenient` seam function was inlined as one-liner.
+
+- **Out of scope / deferred:**
+  - Per-line strict mode for stdin (error on unknown ids rather than silent drop). The current intersect-with-workspace mirrors `IdSetStage`'s existing semantics; future `--strict-stdin` could opt in.
+  - `fmql serialize`'s positional taking `-` for stdin markdown — that's already `fmql deserialize`'s job (read structured `{header, body}` from stdin). Adding a "read raw markdown from stdin" mode to serialize would duplicate.
 
 ## Verification
 
-- `make format` — reformatted `packages/fmql/src/fmql/diagnostics.py` (line-wrapping inside `format_warning`'s ternary) and `packages/fmql/tests/test_diagnostics.py` (consolidated import grouping); rerun clean.
+- `make format` — reformatted four new test files (line wrapping in long invoke calls); rerun clean.
 - `make lint` — clean first pass (ruff + black --check).
-- `make test` — `fmql` 817 passed (was 810 on `main`; +7 = 6 parametrized instances across 2 new test functions, plus 1 new assertion folded into `test_subgraph_resolver_mismatch_emits_warning`). `fmql-semantic` 56 passed.
+- `make test` — `fmql` 854 passed (was 817 on `main`; +37 = 14 in `test_paths.py` + 9 in `test_query_stdin.py` + 7 in `test_update_stdin.py` + 4 in `test_serialize_cmd.py` + 3 from existing serialize tests now exercising the `_resolve_serialize_target` carve-out). `fmql-semantic` 56 passed.

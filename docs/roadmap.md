@@ -48,7 +48,7 @@ Last updated: 2026-05-18.
 | ID | Status | P | Title |
 |---|---|---|---|
 | [0004](tasks/0004-workspace-target-ergonomics.md) | done | 1 | Unify workspace / target handling across CLI commands |
-| [0008](tasks/0008-workspace-relative-paths-everywhere.md) | todo | 1 | Make every CLI path workspace-relative — args, stdin, outputs |
+| [0008](tasks/0008-workspace-relative-paths-everywhere.md) | done | 1 | Make every CLI path workspace-relative — args, stdin, outputs |
 | [0012](tasks/0012-filesystem-level-operations.md) | todo | 2 | Filesystem-level ops (ls, mv, cp, rm, stat) over the workspace |
 | [0013](tasks/0013-link-doctor-on-filesystem-changes.md) | todo | 3 | Auto-doctor edge references when files move or are deleted |
 

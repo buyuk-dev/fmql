@@ -114,7 +114,23 @@ Official plugins live alongside core in the [fmql monorepo](https://github.com/b
 | `serialize` | Emit a single document as `{header, body}` JSON or YAML | `fmql serialize notes/today.md --format json` |
 | `deserialize` | Reconstruct markdown from `{header, body}` on stdin | `cat doc.json \| fmql deserialize --format json > notes/today.md` |
 
-Workspace commands (`query`, `describe`, `update`, `subgraph`, `search`, `index`) take `--workspace/-w ROOT` (default: cwd). `serialize` / `deserialize` operate on a single document and take no workspace flag. There are no longer any `set / append / remove / rename / toggle` commands — bulk edits go through `fmql update` with a Cypher pattern (see [Editing via update](#editing-via-update)).
+Workspace commands (`query`, `describe`, `update`, `subgraph`, `search`, `index`) take `--workspace/-w ROOT` (default: cwd). `serialize` optionally accepts `-w` to enforce that the positional path lives inside the given workspace; without `-w` it opens the file directly. `deserialize` reads a single markdown document from stdin and takes no workspace flag. There are no longer any `set / append / remove / rename / toggle` commands — bulk edits go through `fmql update` with a Cypher pattern (see [Editing via update](#editing-via-update)).
+
+### Workspace-relative paths everywhere
+
+CLI paths are workspace-relative on every surface — positional args, paths piped on stdin, and packet ids emitted on stdout. The same normalization rule applies in all three spots: an absolute path inside the workspace is rewritten as a workspace-relative POSIX string, an absolute path outside errors cleanly, and a relative path is resolved against the current cwd before being rewritten. This lets you pipe path lists between commands regardless of where each command is run from.
+
+```bash
+# `-` as the positional reads packet ids (one per line) from stdin
+fmql query 'MATCH (t) WHERE t.status = "active" RETURN t' -w ./project --format paths \
+  | fmql query - -w ./project
+
+# `update` accepts a trailing `-` that constrains the MATCH set to stdin ids
+fmql query 'MATCH (t) WHERE t.priority > 2 RETURN t' -w ./project --format paths \
+  | fmql update 'MATCH (t) SET t.status = "escalated"' - -w ./project --yes
+```
+
+Blank lines and `#` comments are ignored on stdin, so annotated path lists work directly. Paths inside the workspace that reference no packet are silently dropped (consistent with `IdSetStage`); paths outside the workspace fail with exit code 2. See [ADR 0019](../../docs/decisions/0019-cli-stdin-dash-reads-packet-ids.md) for the rationale.
 
 Common flags:
 
