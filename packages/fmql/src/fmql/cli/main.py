@@ -13,6 +13,11 @@ from fmql.cli.cmd_update import update_cmd
 app = typer.Typer(
     name="fmql",
     help="FrontMatter Utilities — query and edit directories of frontmatter files.",
+    epilog=(
+        "Tip: run `fmql describe -w <workspace>` to inspect observed frontmatter "
+        "fields and value types — the canonical way to see what's in your workspace "
+        "and pick the right resolver for each reference field."
+    ),
     no_args_is_help=True,
 )
 

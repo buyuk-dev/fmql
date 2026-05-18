@@ -2,7 +2,7 @@
 
 A snapshot of in-flight and queued work. The source of truth is `docs/tasks/` — this file is regenerated from it. Run `fmql query 'MATCH (t) RETURN t.id, t.title, t.status, t.priority, t.phase ORDER BY t.priority, t.id' -w docs/tasks --format rows` to refresh.
 
-Last updated: 2026-05-17.
+Last updated: 2026-05-18.
 
 ## Phase: parser
 
@@ -57,7 +57,7 @@ Last updated: 2026-05-17.
 | ID | Status | P | Title |
 |---|---|---|---|
 | [0001](tasks/0001-id-resolver-for-edge-fields.md) | done | 1 | ID resolver for edge fields, with type-aware mismatch warnings |
-| [0007](tasks/0007-describe-on-resolver-mismatch.md) | todo | 1 | Surface `fmql describe` output on resolver mismatch |
+| [0007](tasks/0007-describe-on-resolver-mismatch.md) | done | 1 | Surface `fmql describe` output on resolver mismatch |
 | [0011](tasks/0011-document-type-pattern-matching.md) | todo | 3 | Pattern-match document type from frontmatter structure |
 
 ## Phase: plugins / docs

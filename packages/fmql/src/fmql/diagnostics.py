@@ -40,6 +40,8 @@ class FieldMismatch:
     sample_unresolved: tuple[Any, ...]
     resolver_name: str
     suggested_resolver: Optional[str]
+    observed_kind: Optional[str] = None
+    observed_in_list: bool = False
 
 
 @dataclass(frozen=True)
@@ -117,12 +119,17 @@ def diagnose_field(workspace: Workspace, field: str, resolver: Resolver) -> Opti
     unresolved_samples: list[Any] = []
     first_kind: Optional[str] = None
     kinds_uniform = True
+    saw_list = False
     for pid, packet in workspace.packets.items():
         raw = packet.as_plain().get(field)
         if raw is None:
             continue
         populated_packets += 1
-        items = raw if isinstance(raw, (list, tuple)) else [raw]
+        if isinstance(raw, (list, tuple)):
+            saw_list = True
+            items = raw
+        else:
+            items = [raw]
         for item in items:
             # Wikilink- and markdown-link-shaped items have their own
             # diagnostic channels; they don't contribute to resolver-mismatch
@@ -147,6 +154,7 @@ def diagnose_field(workspace: Workspace, field: str, resolver: Resolver) -> Opti
         return None
 
     suggested = _SUGGESTION_BY_KIND.get(first_kind) if kinds_uniform and first_kind else None
+    observed_kind = first_kind if (kinds_uniform and first_kind) else "mixed"
     return FieldMismatch(
         field=field,
         populated_packets=populated_packets,
@@ -155,6 +163,8 @@ def diagnose_field(workspace: Workspace, field: str, resolver: Resolver) -> Opti
         sample_unresolved=tuple(unresolved_samples),
         resolver_name=name_for(resolver),
         suggested_resolver=suggested,
+        observed_kind=observed_kind,
+        observed_in_list=saw_list,
     )
 
 
@@ -206,9 +216,16 @@ def format_warning(mismatch: FieldMismatch) -> str:
             f"warning: field {mismatch.field!r} has {unresolved} unresolved "
             f"value(s) across {mismatch.populated_packets} packet(s)"
         ),
-        f"  sample: {sample}",
-        f"  bound resolver: {mismatch.resolver_name}",
     ]
+    if mismatch.observed_kind is not None:
+        shape = (
+            f"list[{mismatch.observed_kind}]"
+            if mismatch.observed_in_list
+            else mismatch.observed_kind
+        )
+        lines.append(f"  observed as {shape} in {mismatch.populated_packets} packet(s)")
+    lines.append(f"  sample: {sample}")
+    lines.append(f"  bound resolver: {mismatch.resolver_name}")
     if mismatch.suggested_resolver and mismatch.suggested_resolver != mismatch.resolver_name:
         lines.append("  fix: add to WORKSPACE.md frontmatter:")
         lines.append("    fmql:")

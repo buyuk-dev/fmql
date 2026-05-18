@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 
+import pytest
 import typer
 
 from fmql.diagnostics import (
@@ -10,6 +11,21 @@ from fmql.diagnostics import (
     format_warning,
 )
 from fmql.resolvers import IdResolver, RelativePathResolver, UuidResolver
+
+_LIST_INT_SPEC = {
+    "a.md": {"frontmatter": {"uuid": "a"}, "body": ""},
+    "b.md": {"frontmatter": {"uuid": "b", "depends_on": [1, 2]}, "body": ""},
+    "c.md": {"frontmatter": {"uuid": "c", "depends_on": [17]}, "body": ""},
+}
+_SCALAR_INT_SPEC = {
+    "a.md": {"frontmatter": {"uuid": "a"}, "body": ""},
+    "b.md": {"frontmatter": {"uuid": "b", "ref": 1}, "body": ""},
+    "c.md": {"frontmatter": {"uuid": "c", "ref": 2}, "body": ""},
+}
+_MIXED_LIST_SPEC = {
+    "a.md": {"frontmatter": {"uuid": "a"}, "body": ""},
+    "b.md": {"frontmatter": {"uuid": "b", "refs": [1, "nope"]}, "body": ""},
+}
 
 
 def test_all_resolved_returns_none(paths_refs_ws):
@@ -127,3 +143,38 @@ def test_id_resolver_resolves_int_values(make_workspace):
     }
     ws = make_workspace(spec)
     assert diagnose_field(ws, "depends_on", IdResolver()) is None
+
+
+@pytest.mark.parametrize(
+    "spec, field, expected_kind, expected_in_list",
+    [
+        (_LIST_INT_SPEC, "depends_on", "int", True),
+        (_SCALAR_INT_SPEC, "ref", "int", False),
+        (_MIXED_LIST_SPEC, "refs", "mixed", True),
+    ],
+    ids=["list_of_int", "scalar_int", "mixed_list"],
+)
+def test_field_mismatch_observed_shape(
+    make_workspace, spec, field, expected_kind, expected_in_list
+):
+    ws = make_workspace(spec)
+    mismatch = diagnose_field(ws, field, UuidResolver())
+    assert mismatch is not None
+    assert mismatch.observed_kind == expected_kind
+    assert mismatch.observed_in_list is expected_in_list
+
+
+@pytest.mark.parametrize(
+    "spec, field, expected_substring",
+    [
+        (_LIST_INT_SPEC, "depends_on", "observed as list[int] in 2 packet(s)"),
+        (_SCALAR_INT_SPEC, "ref", "observed as int in 2 packet(s)"),
+        (_MIXED_LIST_SPEC, "refs", "observed as list[mixed]"),
+    ],
+    ids=["list_of_int", "scalar_int", "mixed_list"],
+)
+def test_format_warning_includes_observed_as_line(make_workspace, spec, field, expected_substring):
+    ws = make_workspace(spec)
+    mismatch = diagnose_field(ws, field, UuidResolver())
+    assert mismatch is not None
+    assert expected_substring in format_warning(mismatch)

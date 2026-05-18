@@ -1,10 +1,10 @@
 ---
 id: 0007
 title: Surface `fmql describe` output on resolver mismatch
-status: todo
+status: done
 priority: 1
 created: 2026-04-19
-updated: '2026-04-30'
+updated: '2026-05-18'
 tags: [cli, ux, resolver, describe]
 depends_on:
   - 0001-id-resolver-for-edge-fields

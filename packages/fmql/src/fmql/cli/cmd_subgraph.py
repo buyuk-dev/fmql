@@ -8,7 +8,7 @@ from typing import List, Optional
 import typer
 
 from fmql.cli._run import parse_depth, resolve_workspace
-from fmql.diagnostics import maybe_emit_warnings
+from fmql.diagnostics import emit_resolver_warnings
 from fmql.errors import FmqlError
 from fmql.query import Query
 from fmql.resolvers import resolver_by_name
@@ -56,12 +56,6 @@ def subgraph_cmd(
         "--format",
         help="Output format: raw (default) | cytoscape.",
     ),
-    diagnose: bool = typer.Option(
-        False,
-        "--diagnose",
-        help="Emit stderr warnings for unresolved reference values "
-        "(extra workspace scan per follow-field; default: off).",
-    ),
 ) -> None:
     try:
         ws_root = resolve_workspace(workspace)
@@ -93,4 +87,4 @@ def subgraph_cmd(
     output = format_subgraph({"nodes": nodes_payload, "edges": edges_payload}, fmt)
     typer.echo(json.dumps(output, default=json_default, ensure_ascii=False))
 
-    maybe_emit_warnings(ws, fields, diagnose=diagnose, resolver=r)
+    emit_resolver_warnings(ws, fields, resolver=r)

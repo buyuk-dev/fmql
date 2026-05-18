@@ -144,7 +144,6 @@ def test_subgraph_resolver_mismatch_emits_warning(tmp_path: Path, write_blocked_
             str(tmp_path),
             "--follow",
             "blocked_by",
-            "--diagnose",
         ],
     )
     assert result.exit_code == 0, result.output
@@ -152,43 +151,7 @@ def test_subgraph_resolver_mismatch_emits_warning(tmp_path: Path, write_blocked_
     assert payload["edges"] == []
     assert "warning:" in result.stderr
     assert "blocked_by" in result.stderr
-
-
-def test_subgraph_no_diagnose_flag_is_silent(tmp_path: Path, write_blocked_ws):
-    write_blocked_ws(tmp_path)
-    runner = CliRunner()
-    result = runner.invoke(
-        app,
-        [
-            "subgraph",
-            'MATCH (t) WHERE t.uuid = "c" RETURN t',
-            "-w",
-            str(tmp_path),
-            "--follow",
-            "blocked_by",
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    assert "warning:" not in result.stderr
-
-
-def test_subgraph_diagnose_via_workspace_md(tmp_path: Path, write_blocked_ws):
-    write_blocked_ws(tmp_path)
-    (tmp_path / "WORKSPACE.md").write_text("---\nfmql:\n  diagnose: true\n---\n", encoding="utf-8")
-    runner = CliRunner()
-    result = runner.invoke(
-        app,
-        [
-            "subgraph",
-            'MATCH (t) WHERE t.uuid = "c" RETURN t',
-            "-w",
-            str(tmp_path),
-            "--follow",
-            "blocked_by",
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    assert "warning:" in result.stderr
+    assert "observed as" in result.stderr
 
 
 def test_subgraph_warning_fires_on_partial_mismatch_with_nonempty_edges(tmp_path: Path):
@@ -208,7 +171,6 @@ def test_subgraph_warning_fires_on_partial_mismatch_with_nonempty_edges(tmp_path
             "blocked_by",
             "--resolver",
             "uuid",
-            "--diagnose",
         ],
     )
     assert result.exit_code == 0, result.output

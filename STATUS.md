@@ -1,46 +1,50 @@
 ---
-session_id: 7a4785ad-1b57-479e-abdf-2e0aa9a9da5b
-task_id: '0035'
-branch: feature/kind-specific-link-resolution-diagnostics
+session_id: 8a69d953-0b1c-4f71-8e9c-d4183b4d8fb9
+task_id: '0007'
+branch: feature/describe-on-resolver-mismatch
 phase: done
-started: '2026-05-17T09:03:12Z'
+started: '2026-05-18T19:47:44Z'
 ---
-Task **0035 — Kind-specific markdown-link resolution diagnostics** finalized.
+Task **0007 — Surface `fmql describe` output on resolver mismatch** finalized.
 
-Branch: `feature/kind-specific-link-resolution-diagnostics`. Plan: `~/.claude/plans/get-started-on-task-rosy-manatee.md`. ADR: [`docs/decisions/0017-markdown-link-diagnostics-are-kind-specific.md`](docs/decisions/0017-markdown-link-diagnostics-are-kind-specific.md).
+Branch: `feature/describe-on-resolver-mismatch`. Plan: `~/.claude/plans/get-started-on-task-pure-otter.md`. ADR: [`docs/decisions/0018-subgraph-emits-resolver-warnings-unconditionally.md`](docs/decisions/0018-subgraph-emits-resolver-warnings-unconditionally.md).
 
 ## Outcome
 
-- **`packages/fmql/src/fmql/diagnostics.py`** — `MarkdownLinkDiagnostic.kind` Literal extended with three new failure modes (`above_root`, `missing_leading_slash`, `outside_workspace`) via the named alias `MarkdownLinkDiagnosticKind`; gained `suggestion: Optional[str] = None` for structured fix hints (defaulted so existing five-arg positional constructions keep compiling). New module constant `_SYSTEM_ABSOLUTE_FIRST_SEGMENTS` (case-sensitive POSIX top-level names — `Users`, `home`, `tmp`, …) drives the `outside_workspace` heuristic. Three private helpers: `_would_resolve_workspace_rooted(target, workspace)` (the `missing_leading_slash` signal — workspace-rooted lookup of the raw target succeeds), `_looks_outside_workspace(target, workspace)` (first-segment heuristic with shadow exception when a workspace packet legitimately starts with the segment), and `_classify_markdown_link_miss(link, workspace, source_pid)` (the dispatcher; ordering `above_root` → `missing_leading_slash` → `outside_workspace` → `unresolved`). `diagnose_markdown_links._record` calls the classifier on resolution miss; `format_markdown_link_warning` rewritten as a kind-keyed `if`/`elif` chain emitting the four tailored messages.
+- **`packages/fmql/src/fmql/diagnostics.py`** — `FieldMismatch` gained two fields with defaults: `observed_kind: Optional[str] = None` (uniform inner-element type name like `"int"`/`"str"`, or `"mixed"` when inner types diverge) and `observed_in_list: bool = False` (True iff any populated packet's raw value was list/tuple-shaped). `diagnose_field` already tracked `first_kind`/`kinds_uniform`; added a `saw_list` flag that flips True whenever the raw value is a list/tuple, and threads both into the constructor. `format_warning` now inserts an `  observed as list[int] in N packet(s)` (or `int` for scalar, `list[mixed]` for divergent inner types) line right after the header, before `sample:`. Reuses the already-collected single-pass data — no second workspace scan.
 
-- **`packages/fmql/src/fmql/markdown_links.py`** — `_normalize_relative_segments` un-privated to `normalize_relative_segments`. Single source of truth for the `..`/`.` walk; the classifier reuses it without duplicating the segment-collapse logic.
+- **`packages/fmql/src/fmql/cli/cmd_subgraph.py`** — dropped the `--diagnose: bool` parameter; switched the import from `maybe_emit_warnings` to `emit_resolver_warnings` and call it unconditionally. `subgraph`'s whole purpose is edge traversal, so silent mismatches defeated the command's job; ADR 0018 captures the rationale and rejects the no-op / hidden-flag alternatives. `query` and `update` keep the existing `--diagnose` opt-in unchanged.
 
-- **ADR 0017 (`docs/decisions/0017-markdown-link-diagnostics-are-kind-specific.md`)** — three decisions captured: (1) four kinds, detected at diagnose time only — `resolve_markdown_link` stays single-pass on the hot path; (2) deterministic detection ordering with each subsequent kind as the fallback when the prior signal doesn't fire; (3) `suggestion: Optional[str]` field for structured hints rather than encoding them in message strings, so future consumer code (auto-fix command, IDE plugins, link-doctor sweeps) can act on the data without parsing English. Composition notes for task 0034 (already landed — `directory_no_index` is the obvious fifth kind, additive Literal extension, deferred to a follow-up) and task 0033 (open — `missing_leading_slash` becomes a no-op under `WorkspaceRootResolver`; one conditional branch when the strategy abstraction lands). Six alternatives considered with explicit rejection rationale, including Levenshtein "did you mean Notebook.md?" (open-ended, per task §Out of scope) and storing `suggestion` as `Optional[PacketId]` (less general than `Optional[str]`).
+- **`packages/fmql/src/fmql/cli/main.py`** — added an `epilog=` to the top-level `typer.Typer(...)` pointing users at `fmql describe -w <workspace>` as the canonical way to inspect frontmatter fields and value types. Verified against the installed Typer 0.12+ source (`typer/main.py:297` shows `epilog` is a supported parameter).
 
-- **README** (`packages/fmql/README.md`) — new `##### Diagnostic kinds` subsection inside "Markdown inline links → Directory links": one-line description plus an example warning per kind, cross-link to ADR 0017.
+- **README** (`packages/fmql/README.md`) — three edits: (1) the `--diagnose` flag row at line 127 now scopes the flag to `query` and notes `subgraph` emits unconditionally; (2) the resolver-mismatch paragraph at line 372 calls out the inline `observed as list[int] in 17 packets` summary, the unconditional-on-subgraph behavior, and points at `fmql describe` as the standalone equivalent; (3) the `Aggregation & describe` section at line 578 reframes `describe` as "the canonical way to introspect what's in a workspace" with a cross-link to the resolver-mismatch flow.
 
-- **Tests (+10 in `tests/test_diagnostics_markdown_links.py`):**
-  - Positive: `above_root` for excessive `..`, `above_root` for trailing-slash directory walks, `missing_leading_slash` with suggestion pin (resolved pid, no leading `/`), `outside_workspace` for leading-`/` system paths, `outside_workspace` for raw `Users/...`-shaped input.
-  - Negative: `missing_leading_slash` falls through to `unresolved` when workspace-rooted lookup also misses; `outside_workspace` falls through to `unresolved` when a workspace packet shadows the segment (`Users/profile.md` exists).
-  - Warning-format pins: per-kind key-phrase + source + raw substring presence for `above_root`, `outside_workspace`, `missing_leading_slash`.
-  - Existing six tests (incl. `test_directory_link_with_no_index_surfaces_as_unresolved`) stay green because `suggestion` defaults to `None` and trailing-slash directory targets short-circuit the `missing_leading_slash` branch.
+- **ADR 0018 (`docs/decisions/0018-subgraph-emits-resolver-warnings-unconditionally.md`)** — three decisions captured: (1) `subgraph` emits resolver-mismatch warnings unconditionally, dropping the `--diagnose` flag; (2) `query` and `update` keep the existing opt-in; (3) the new `observed as ...` summary rides on the existing warning shape, not a separate channel. Four alternatives considered (no-op flag, hidden flag, split helper for resolver-only emission, default-True with explicit opt-out) — all rejected with rationale.
 
-- **Workflow housekeeping:** archived prior STATUS body (task 0034 outcome) to `docs/changelog/0015.md`; flipped task 0035 to `done` with today's date (2026-05-17); updated `docs/roadmap.md` Phase: parser.
+- **Tests:**
+  - `tests/test_diagnostics.py` (+2 parametrized tests, 6 instances): three shared workspace specs (`_LIST_INT_SPEC`, `_SCALAR_INT_SPEC`, `_MIXED_LIST_SPEC`) drive `test_field_mismatch_observed_shape` (pins `observed_kind`/`observed_in_list`) and `test_format_warning_includes_observed_as_line` (pins the `observed as ...` substring). Each parametrize block has three cases with explicit `ids=["list_of_int", "scalar_int", "mixed_list"]`.
+  - `tests/cli/test_subgraph_cmd.py` (−2 tests, +1 assertion): removed `test_subgraph_no_diagnose_flag_is_silent` and `test_subgraph_diagnose_via_workspace_md` (both encoded the old gated behavior that no longer exists); `test_subgraph_resolver_mismatch_emits_warning` now invokes without `--diagnose` and adds an `"observed as" in result.stderr` assertion to pin the new summary line; `test_subgraph_warning_fires_on_partial_mismatch_with_nonempty_edges` drops the now-rejected `--diagnose` flag while keeping its behavioral assertions.
+  - Existing `test_format_warning_includes_sample_and_fix` stays green — the warning still starts with `warning:` and still contains `sample:`, `fmql:`, and `depends_on: id`.
 
-## Verification
-
-- `make format` — reformatted `diagnostics.py` (one return statement). Rerun clean after fixing the resulting long-line.
-- `make lint` — first run flagged the reformatted `outside_workspace` return as 104 chars (limit 100); split across two lines, rerun clean.
-- `make test` — `fmql` 810 passed (was 800 before, +10 from the new kind-specific tests), `fmql-semantic` 56 passed.
+- **Workflow housekeeping:** archived prior STATUS body (task 0035 outcome) to `docs/changelog/0016.md`; flipped task 0007 to `in-progress` with today's date (2026-05-18).
 
 ## Notes
 
-- **Three reuse-review observations cleared as intentional.** The classifier's `above_root` recomputes the same `PurePosixPath(source_pid).parent / rel; normalize_relative_segments(combined.parts)` math that `resolve_markdown_link` just ran — but plumbing a richer `MarkdownLinkResolution` upstream would leak classification logic into the hot path, which ADR 0017 explicitly forbids. `_would_resolve_workspace_rooted` could in principle call `_resolve_workspace_path("/" + target, "<dummy>")` to share path math, but the dummy `source_pid` + `"/"` concatenation reads worse than the current direct call. `format_markdown_link_warning`'s `if`/`elif` chain reads cleaner than a dispatch table because `missing_leading_slash` interpolates `d.suggestion` and `ambiguous` falls outside the chain entirely.
+- **CLI break on `subgraph` is small and visible.** Scripts passing `--diagnose` to `subgraph` will fail with Typer's "no such option" error. The behavior they were after (warnings emitted) is now the default. No deprecation period: a no-op flag would clutter `--help` for everyone forever; the fix on the user side is to drop one flag. Captured as a consequence in ADR 0018.
 
-- **One efficiency observation deferred.** `_looks_outside_workspace` does `any(pid.split("/", 1)[0] == first for pid in workspace.packets)` — O(n) per call. But the iteration only runs after the `_SYSTEM_ABSOLUTE_FIRST_SEGMENTS` membership check filters out the overwhelming majority of misses (most authoring mistakes don't start with `Users/`, `home/`, `tmp/`, …), and the diagnostic path is opt-in via `--diagnose`. Caching first-segments on the workspace would bloat the surface for diagnostic-only use; revisit if real `--diagnose` runs surface latency complaints.
+- **`emit_resolver_warnings` bundles three channels (resolver / wikilink / markdown-link), all three now unconditional on `subgraph`.** Acceptable per ADR 0018: subgraph traverses references, so unresolved wikilinks and markdown links in the seed set are squarely on-topic. Users debugging "why no edges?" want every channel's signal at once.
 
-- **`directory_no_index` deferred per ADR composition note.** The task's §"Composition with 0034" suggested a fifth kind for trailing-slash directory links where no configured index file is found, since task 0034 has landed. The ADR documents this as future work; the existing `test_directory_link_with_no_index_surfaces_as_unresolved` and `test_directory_link_absent_directory_surfaces_as_unresolved` pins stay green by design — today's behavior is preserved, the future kind will take a slice of cases out of `unresolved` cleanly via additive Literal extension.
+- **`observed_kind = "mixed"` covers two cases.** When `kinds_uniform` is False (e.g. `[1, "nope"]` — different inner types) and when `first_kind` is `None` (no unresolved items collected — shouldn't happen if `populated_packets > 0` and `resolved_values < total_values`, but the default-empty fallthrough is safe). The format line reads `list[mixed]` or `mixed` per the outer shape.
 
-- **Strategy-aware classification deferred per ADR composition note.** When task 0033 (pluggable resolver strategies) lands, `missing_leading_slash` becomes a no-op under `WorkspaceRootResolver` — every path is workspace-rooted by default, so the slash would change nothing. The classifier should branch on the active strategy at that point. No conditional today: no strategy abstraction exists yet, and adding dead code in anticipation is the wrong polarity.
+- **Type observation reuses `diagnose_field`'s existing single-pass scan rather than calling `describe(ws)`.** `describe(ws)` would be a second full workspace scan (it builds the WorkspaceStats for every field, not just the one we care about) and would gate type information behind a separate code path. The shared `type_name()` helper means the type strings (`int`, `str`, `list`, …) are identical to what `fmql describe` emits — so cross-referencing them is trivially consistent.
 
-- **Out of scope per task and ADR 0017:** wikilink-diagnostic taxonomy (basename ambiguity is a separate shape, separate task); auto-fix CLI command (diagnostics surface the suggestion, rewriting is the author's call); Levenshtein-style "did you mean Notebook.md?" suggestions (open-ended); ambiguous-case suggestions for markdown links (unambiguous by syntax per ADR 0014); distinguishing "file exists but isn't `.md`" from "file doesn't exist at all" within `outside_workspace` (fmql only indexes `.md`; both surface identically as "points outside workspace", which is correct).
+- **Out of scope (deferred / not needed):**
+  - Enumerating all built-in resolver names (`resolvers tried: id, slug, path`) in the warning. The current code tries exactly one resolver (the bound one); listing siblings would either misrepresent ("tried" implies "attempted and failed") or duplicate what `fmql --help` already shows. The task example phrasing was illustrative.
+  - A `--no-diagnose` escape hatch for `subgraph`. The scan is cheap relative to the traversal itself; if real workloads ever surface latency, a per-field opt-out (`--skip-diagnose blocked_by`) is the right shape — not restoring the all-or-nothing flag.
+  - Subcommand-level epilogs. The top-level `fmql --help` is the front door; subcommand epilogs would duplicate without adding value.
+
+## Verification
+
+- `make format` — reformatted `packages/fmql/src/fmql/diagnostics.py` (line-wrapping inside `format_warning`'s ternary) and `packages/fmql/tests/test_diagnostics.py` (consolidated import grouping); rerun clean.
+- `make lint` — clean first pass (ruff + black --check).
+- `make test` — `fmql` 817 passed (was 810 on `main`; +7 = 6 parametrized instances across 2 new test functions, plus 1 new assertion folded into `test_subgraph_resolver_mismatch_emits_warning`). `fmql-semantic` 56 passed.

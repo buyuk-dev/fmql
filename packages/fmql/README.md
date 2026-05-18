@@ -124,7 +124,7 @@ Common flags:
 - `--format {raw,cytoscape}` — output shape for `subgraph` (default `raw`).
 - `--search QUERY`, `--index NAME`, `--index-location LOCATION` — pluggable search stage on `query` (backend default: `grep`).
 - `--limit N` — on `query`: cap output rows. With an in-query `LIMIT`, the more restrictive cap wins.
-- `--diagnose` — on `query` and `subgraph`: emit stderr `warning:` lines for reference values the active resolver could not match. Off by default; costs one extra workspace scan per relationship field. Enable globally for a workspace via `fmql.diagnose: true` in `WORKSPACE.md`.
+- `--diagnose` — on `query`: emit stderr `warning:` lines for reference values the active resolver could not match. Off by default; costs one extra workspace scan per relationship field. Enable globally for a workspace via `fmql.diagnose: true` in `WORKSPACE.md`. `subgraph` emits the same warnings unconditionally (no flag — edge traversal is its whole purpose).
 - `--dry-run`, `--yes` — preview or auto-confirm on `query` / `update` when the query has a `SET` or `REMOVE`.
 
 Run `fmql <command> --help` for the full flag list on any command.
@@ -369,7 +369,9 @@ References in frontmatter fields are resolved by the selected resolver:
 
 Pass `--resolver uuid` / `--resolver slug` / `--resolver id` to switch the default for one invocation.
 
-Resolver bindings can fall through silently — e.g. binding `uuid` to a field whose values are integers will produce empty edges with no error. Pass `--diagnose` (off by default for performance) to scan the workspace and emit a `warning:` line to stderr for each field with unresolved values, including sample values and a copy-pasteable `WORKSPACE.md` snippet that fixes the binding. Set `fmql.diagnose: true` in `WORKSPACE.md` to enable diagnostics by default for a given workspace.
+Resolver bindings can fall through silently — e.g. binding `uuid` to a field whose values are integers will produce empty edges with no error. `fmql subgraph` emits a `warning:` line to stderr for each unresolved-edge field unconditionally (its whole job is edge traversal — silent mismatches defeat the purpose); each warning includes an `observed as list[int] in 17 packets`-style summary so you see the smoking gun next to the symptom. For `fmql query` / `fmql update`, pass `--diagnose` (off by default for performance) to opt into the same scan; set `fmql.diagnose: true` in `WORKSPACE.md` to enable it by default for a workspace.
+
+Reach for `fmql describe -w <workspace>` as the canonical way to inspect what fields exist and what types they hold — it's the standalone equivalent of the per-mismatch summary, and the right tool to run before configuring resolvers.
 
 > Quote IDs with leading zeros (`id: "017"`) — YAML 1.2 parses unquoted `017` as the integer 17, and the `id` resolver does not bridge that gap. Quoted strings only match quoted strings; unquoted ints only match unquoted ints (with a string fallback for cross-coercion).
 
@@ -573,7 +575,7 @@ ws = Workspace("./project")
 )
 ```
 
-`describe` summarises a workspace — fields observed, types seen per field, and a sample of distinct values:
+`describe` is the canonical way to introspect what's in a workspace — fields observed, types seen per field, and a sample of distinct values. Run it before configuring resolvers, before authoring a Cypher query against an unfamiliar corpus, or whenever an edge field surprises you with empty results. `fmql subgraph` already inlines a focused version of this summary on resolver mismatch (see [Traversal & resolvers](#traversal--resolvers)); `fmql describe` is the standalone workspace-wide view.
 
 ```bash
 fmql describe -w ./project
