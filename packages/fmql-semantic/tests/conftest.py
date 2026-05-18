@@ -13,8 +13,8 @@ if not probe_extension_support():
     import pytest as _pytest  # noqa
 
     _pytest.skip(
-        "Python build lacks sqlite3 loadable extensions or sqlite-vec is not importable. "
-        "Install via uv/pyenv/python.org.",
+        "sqlite-vec is not importable or its native extension failed to load. "
+        "Install with `pip install sqlite-vec`.",
         allow_module_level=True,
     )
 

@@ -1,60 +1,58 @@
 ---
-session_id: fd96918a-3978-4acd-ba82-88a9e258aae4
-task_id: '0008'
-branch: feature/workspace-relative-paths-everywhere
+session_id: 7802b6b3-b59e-4dc9-a39d-171308586d9e
+task_id: '0009'
+branch: feature/fmql-semantic-apsw-backend
 phase: done
-started: '2026-05-18T20:16:22Z'
+started: '2026-05-18T20:41:05Z'
 ---
-Task **0008 — Make every CLI path workspace-relative (args, stdin, outputs)** finalized.
+Task **0009 — fmql-semantic: switch from stdlib sqlite3 to apsw** finalized.
 
-Branch: `feature/workspace-relative-paths-everywhere`. Plan: `~/.claude/plans/get-started-on-task-fluffy-sun.md`. ADR: [`docs/decisions/0019-cli-stdin-dash-reads-packet-ids.md`](docs/decisions/0019-cli-stdin-dash-reads-packet-ids.md).
+Branch: `feature/fmql-semantic-apsw-backend`. Plan: `~/.claude/plans/get-started-on-task-prancy-pnueli.md`. Spec: [`docs/tasks/0009-fmql-semantic-apsw-backend.md`](docs/tasks/0009-fmql-semantic-apsw-backend.md). ADR: [`docs/decisions/0020-sqlite-shim-lazy-begin-on-dml.md`](docs/decisions/0020-sqlite-shim-lazy-begin-on-dml.md).
 
 ## Outcome
 
-- **New `packages/fmql/src/fmql/cli/_paths.py`** — `normalize_to_workspace(raw, *, workspace_root, cwd=None)` returns a workspace-relative POSIX string (POSIX form, no `./` prefix, never absolute), erroring with `FmqlError` when the path resolves outside the workspace root. Symlinks are followed on both sides so a symlinked-into-workspace absolute path normalizes correctly. `read_packet_ids_from_stdin(workspace_root, *, stream=sys.stdin, cwd=None)` reads one path per line, skipping blanks and `#` comments, deduping order-preservingly, defaulting `cwd` to `workspace_root` so pipelines round-trip regardless of process cwd. Internal `_normalize` helper takes a pre-resolved root so the loop resolves once per stream, not once per line. Module-level `STDIN_PATHS_MARKER = "-"` constant shared across CLI entry points.
+- **New `packages/fmql-semantic/src/fmql_semantic/_sqlite.py`** — narrow stdlib-`sqlite3`-shaped surface (`connect`, `Connection`, `Cursor`, `Error`, `OperationalError`) over apsw. `Connection.execute` / `executemany` auto-issue `BEGIN` before the first INSERT/UPDATE/DELETE/REPLACE so tight DML loops coalesce into one transaction (the apsw default of per-statement autocommit would have meant one fsync per row under WAL — measured on a fresh-build indexing run). PRAGMAs and DDL fall through unchanged so `PRAGMA journal_mode=WAL` keeps working. `commit()` issues `COMMIT` iff `apsw.Connection.in_transaction` is true, making the call idempotent. `close()` commits before closing. `Cursor` proxies `fetchone` / `fetchall` / iteration over `apsw.Cursor` (apsw cursors are iterators, so the wrapper holds no extra state). `OperationalError = apsw.SQLError` is the alias matching the one `meta.read_all` catch site.
 
-- **`packages/fmql/src/fmql/cli/cmd_query.py`** — special-cases `query == "-"` (after workspace resolution, before `parse_cypher`) to dispatch into the new `_run_stdin_query` helper. Stdin path reads ids, builds a `Query.from_ids(ws, ids)` directly, then chains `--follow` / `--search` / `--limit` exactly as the regular query path does. `--format` defaults to `paths` in stdin mode (matches input shape). Replaced the leaky `Query(ws, _stages=(IdSetStage(...),))` constructor call at the existing `use_query_path` branch with `Query.from_ids` too.
+- **`packages/fmql-semantic/src/fmql_semantic/storage/connection.py`** — rewritten. `open_db(path, *, readonly=False, load_vec=True)` calls `_sqlite.connect(str(p), readonly=readonly)` directly instead of building a `file:...?mode=ro` URI. Extension-loading dance extracted into a private `_load_sqlite_vec(conn)` helper used by both `open_db` and `probe_extension_support`. The "Install Python via uv/pyenv/python.org" branch in the original `BackendUnavailableError` is gone — apsw makes it moot; only the sqlite-vec-not-installed branch remains. `probe_extension_support()` is now a sqlite-vec-only health check: apsw guarantees the loader, so the function returns False only when `import sqlite_vec` fails or the dylib won't load.
 
-- **`packages/fmql/src/fmql/cli/cmd_update.py`** — added optional second positional `stdin_marker: Optional[str]`. Anything other than `-` raises a clear `FmqlError`. When `-`, reads ids via `read_packet_ids_from_stdin` and passes them as `pre_filter_ids` to `compile_cypher_ast`. The Cypher (still required to contain `SET`/`REMOVE`) stays in the first positional; stdin only intersects the MATCH anchor.
+- **`packages/fmql-semantic/src/fmql_semantic/storage/writer.py` / `meta.py` / `dense.py` / `sparse.py`** — import + type-annotation swap from `sqlite3` to `_sqlite`. `meta.read_all`'s `except sqlite3.OperationalError` becomes `except _sqlite.OperationalError`. No behavior change — these files now route every connection call through the shim's stdlib-shaped surface. `backend.py` untouched (never imported sqlite3).
 
-- **`packages/fmql/src/fmql/cypher/executor.py`** — `compile_cypher_ast` and `_enumerate` gained a keyword-only `pre_filter_ids: Optional[frozenset[PacketId]] = None`. When set, `_enumerate` intersects the anchor candidate set (sorted by id, order-preserving) with the filter before edge expansion. Additive change; default is `None`, no existing caller affected.
+- **`packages/fmql-semantic/tests/test_extension_smoke.py` (new, +1 test)** — explicit smoke for the failure mode the migration exists to fix. Opens a fresh shim connection, calls `enable_load_extension(True)`, runs `sqlite_vec.load(conn)`, then `SELECT vec_version()`. Deliberately bypasses `open_db` so a regression in either layer (raw shim or storage policy) gets attributed correctly.
 
-- **`packages/fmql/src/fmql/cli/cmd_serialize.py`** — added `--workspace/-w` option. With `-w`, the positional path is normalized through `normalize_to_workspace`; out-of-workspace absolutes fail clean. Without `-w`, the legacy "open whatever path you got" behavior is preserved so existing scripts that pipe arbitrary absolute paths still work. New `_resolve_serialize_target` helper carries the carve-out logic.
+- **`packages/fmql-semantic/tests/{conftest.py, test_storage.py, test_conformance.py}`** — `sqlite3` imports swapped to `_sqlite`; raw `sqlite3.connect(location)` corruption calls in `test_storage.py` and `test_conformance.py` now go through the shim. Conftest skip message updated: no more "install via uv/pyenv/python.org" guidance since apsw makes that obsolete; only sqlite-vec-missing skips remain.
 
-- **`packages/fmql/src/fmql/query.py`** — new `Query.from_ids(workspace, ids)` classmethod wrapping the `IdSetStage` construction. Removes the `_stages=(IdSetStage(...),)` leaky-abstraction pattern at two CLI call sites and provides a proper public seam for tests and stdin handlers.
+- **`packages/fmql-semantic/pyproject.toml`** — added `apsw>=3.42` (the version that ships Pythonic snake_case method aliases the shim relies on). Version bumped `0.1.2` → `0.1.3`.
 
-- **README** (`packages/fmql/README.md`) — new "Workspace-relative paths everywhere" subsection in the CLI reference describing the three-surface rule (positional, stdin, output) and the two stdin pipelines (`query → query`, `query → update`). Serialize row in the surface table updated to note `-w` is optional. Cross-link to ADR 0019.
+- **`packages/fmql-semantic/README.md`** — deleted the "Python build must support loadable-extension `sqlite3`" caveat, the pipx-via-Homebrew workaround, and the entire "macOS + pyenv: extra setup required" section. Replaced with a one-paragraph note that the backend talks to SQLite through apsw's pre-built wheels — host Python's `sqlite3` build flags are irrelevant.
 
-- **ADR 0019 (`docs/decisions/0019-cli-stdin-dash-reads-packet-ids.md`)** — five decisions captured: (1) `-` reads packet ids, not Cypher text; (2) `fmql update '<CYPHER>' -` intersects on the anchor variable, SET stays explicit; (3) lenient blanks/`#`-comments on stdin; (4) stdin relative paths default to workspace-rooted (not cwd-rooted) for cwd-independent round-trips; (5) out-of-workspace fails loud, in-workspace-but-no-packet silently drops. Five alternatives explicitly rejected with rationale.
+- **`packages/fmql-semantic/CHANGELOG.md`** — `[0.1.3] - 2026-05-18` entry under `### Changed` describing the apsw swap and `### Removed` noting the README caveat is gone. Index on-disk format unchanged; existing indexes remain readable.
 
-- **Tests (+37):**
-  - `tests/cli/test_paths.py` (new, 14 tests) — `normalize_to_workspace`: abs-inside / abs-outside / relative-against-cwd / `..` inside ws / `..` escaping ws / POSIX form / no `./` prefix / empty / workspace root rejection / symlink resolution. `read_packet_ids_from_stdin`: blank+`#` skip / dedupe order / outside error / empty stream / absolute inside / workspace-root cwd default (with `monkeypatch.chdir` to verify cwd independence).
-  - `tests/cli/test_query_stdin.py` (new, 9 tests) — emit-same-ids round-trip / cwd-independent round-trip (chdir twice) / absolute paths on stdin / blank+comment skip / empty stdin / outside-workspace error / silent drop of missing packets / `--format json` / `--limit` cap / chains with `--follow`.
-  - `tests/cli/test_update_stdin.py` (new, 7 tests) — writes-only-listed-packets / intersect-with-WHERE / non-stdin invocation back-compat / outside-workspace error / non-dash second positional rejected / query→update pipeline / empty stdin no-op.
-  - `tests/cli/test_serialize_cmd.py` (+4 tests) — `-w` normalizes absolute inside / `-w` rejects absolute outside / `-w` resolves relative against cwd / legacy back-compat (no `-w` + absolute opens directly).
+- **ADR 0020 (`docs/decisions/0020-sqlite-shim-lazy-begin-on-dml.md`)** — captures the non-obvious choice the shim makes: lazy-BEGIN-on-DML to mirror stdlib's transaction semantics. Three alternatives rejected (per-statement autocommit, bracketed transactions at call sites via `with conn:`, SAVEPOINT-based context managers). The keyword-sniff scope (leading INSERT/UPDATE/DELETE/REPLACE) is explicitly bounded so future authors know when to widen.
 
-- **Workflow housekeeping:** archived prior STATUS body (task 0007 outcome) to `docs/changelog/0017.md`; flipped task 0008 to `done` (2026-05-18); updated `docs/roadmap.md` Phase: workspace row.
+- **Simplify pass landed five real cleanups before finalize:** (1) dropped the `getattr` fallback in `Connection.enable_load_extension` / `load_extension` — both name styles are available at apsw≥3.42, the `or` clause was unreachable; (2) dropped the bare `try/except Exception: pass` around `enable_load_extension(False)` — the disable can't fail right after the enable just succeeded; (3) trimmed the `_sqlite.py` module docstring's migration-narrative paragraph (the WHY about lazy-BEGIN stays, since it's load-bearing); (4) trimmed `probe_extension_support`'s docstring narrative; (5) extracted the duplicated `enable_load_extension → sqlite_vec.load → disable` dance from `open_db` and `probe_extension_support` into a private `_load_sqlite_vec(conn)` helper.
+
+- **Workflow housekeeping:** archived prior STATUS body (task 0008 outcome) to `docs/changelog/0018.md`; flipped task 0009 to `done` (2026-05-18); updated `docs/roadmap.md` Phase: plugins/docs row.
 
 ## Notes
 
-- **Stdin relative paths default to workspace-rooted, not cwd-rooted, by design.** The spec's round-trip example demands cwd-independence between piping commands. The source emits workspace-relative ids; the sink interprets the same frame. Pinned in ADR 0019 §4 and `read_packet_ids_from_stdin`'s docstring. Positional CLI args keep the conventional cwd-rooted interpretation since they're shell-typed.
+- **The lazy-BEGIN-on-DML choice is the one design decision visible to every call site.** apsw default would have correctness with catastrophic perf under WAL; bracketed transactions at the call site would have contradicted the "thin shim, call sites stay sqlite3-shaped" framing of the task. ADR 0020 §"Alternatives considered" walks the three rejected paths.
 
-- **Stdin filter intersects on the anchor variable only.** For `fmql update '<MATCH (a)-[:f]->(b) SET ...>' -`, the stdin ids constrain `a`; `b` enumerates from edge traversal as usual. Filtering every bound var's pid would refuse legitimate edge fan-out. Captured in ADR 0019 §"Consequences" and the rejected alternative.
+- **The shim is intentionally narrow.** Five module-level surfaces (`connect`, `Connection`, `Cursor`, `Error`, `OperationalError`) plus a handful of `Connection` / `Cursor` methods — exactly what `fmql-semantic` uses today. Adding surfaces is a deliberate act, not a reflexive one (ADR 0020 §"Decision" pins this).
 
-- **`fmql serialize` keeps the no-`-w` carve-out** rather than always demanding a workspace. Serialize is a per-document utility (no Workspace scan), and existing scripts pipe arbitrary absolute paths into it. The carve-out is one branch in `_resolve_serialize_target`; the new rule kicks in only when the user explicitly opts in via `-w`.
+- **`OperationalError = apsw.SQLError`** is a single-call-site alias (the `except` in `meta.read_all`). The narrower alias is more honest than aliasing `apsw.Error` (which would catch all SQLite errors); the failure mode that catch exists for — "no such table" on a brand-new database — is specifically an `SQLError`.
 
-- **`--out` / `--index` (index/search) backend locations stay opaque** — backends may accept URIs (`sqlite:///…`), not just paths. Normalizing them would be wrong. Documented in the audit table; no code change.
+- **`open_db`'s `p.exists()` precheck for readonly mode** is kept rather than try-and-catch on `apsw.CantOpenError`. The `FileNotFoundError` raise is API surface (callers of `SemanticBackend.query` rely on it), and the cost is one syscall — same as the catch path.
 
-- **`compile_cypher_ast`'s new `pre_filter_ids` is additive and keyword-only.** Only `cmd_update.py` passes it today. Verified `fmql-semantic` doesn't call this function — change scope is internal to `fmql`.
-
-- **Simplify pass landed three real cleanups before finalize:** (1) deduplicated `STDIN_PATHS_MARKER` across cmd_query and cmd_update into `_paths.py`; (2) added `Query.from_ids` public factory replacing `Query(ws, _stages=(IdSetStage(...),))` at two CLI call sites; (3) hoisted `workspace_root.resolve()` out of the stdin loop via a private `_normalize` helper. The `_resolve_lenient` seam function was inlined as one-liner.
+- **`upsert_batch`'s per-row execute pattern in `writer.py`** is a pre-existing N+1 (3–5 statements per packet inside a loop, not in this diff). With apsw + lazy-BEGIN, these now batch into one transaction so the fsync cost is fine; statement-prepare overhead remains. A follow-up that switches to `executemany` for vectors/FTS inserts is left out of scope — it would change writer.py's shape and isn't load-bearing for the install-story fix.
 
 - **Out of scope / deferred:**
-  - Per-line strict mode for stdin (error on unknown ids rather than silent drop). The current intersect-with-workspace mirrors `IdSetStage`'s existing semantics; future `--strict-stdin` could opt in.
-  - `fmql serialize`'s positional taking `-` for stdin markdown — that's already `fmql deserialize`'s job (read structured `{header, body}` from stdin). Adding a "read raw markdown from stdin" mode to serialize would duplicate.
+  - Migrating `packages/fmql` (core) to apsw. Core doesn't use SQLite at all.
+  - Removing the `sqlite-vec` dependency. It's still the vector store; apsw only replaces the Python adapter in front of SQLite.
+  - Widening `_DML_KEYWORDS` to cover CTE-prefixed writes (`WITH ... INSERT ...`), `MERGE`, etc. fmql-semantic doesn't issue these; YAGNI until a call site needs it.
 
 ## Verification
 
-- `make format` — reformatted four new test files (line wrapping in long invoke calls); rerun clean.
-- `make lint` — clean first pass (ruff + black --check).
-- `make test` — `fmql` 854 passed (was 817 on `main`; +37 = 14 in `test_paths.py` + 9 in `test_query_stdin.py` + 7 in `test_update_stdin.py` + 4 in `test_serialize_cmd.py` + 3 from existing serialize tests now exercising the `_resolve_serialize_target` carve-out). `fmql-semantic` 56 passed.
+- `make format` — 134 files unchanged on first pass.
+- `make lint` — one ruff `I001` import-order miss in `storage/writer.py` (the `_sqlite` line landed before `__version__`); reordered, second pass clean.
+- `make test` — `fmql` 854 passed (unchanged from main); `fmql-semantic` 57 passed (was 56; +1 from `test_extension_smoke.py`).
+- Manual smoke via `uv run python`: apsw 3.53.1.0 installed, `PRAGMA journal_mode=WAL` persists (`('wal',)`), `vec_version` returns `v0.1.9`, CREATE doesn't auto-BEGIN, INSERT executemany does, commit ends the transaction, `OperationalError` (= `apsw.SQLError`) raises on missing table.

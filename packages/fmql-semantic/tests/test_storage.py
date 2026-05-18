@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
 
 import pytest
 
 from fmql.search.errors import IndexVersionError
+from fmql_semantic import _sqlite
 from fmql_semantic.storage import meta as meta_mod
 from fmql_semantic.storage.connection import open_db
 from fmql_semantic.storage.schema import FORMAT_VERSION
@@ -63,7 +63,7 @@ def test_format_version_mismatch_raises_on_read(tmp_path: Path):
     )
     conn.close()
 
-    raw = sqlite3.connect(location)
+    raw = _sqlite.connect(location)
     raw.execute("UPDATE meta SET value='99' WHERE key='format_version'")
     raw.commit()
     raw.close()

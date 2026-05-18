@@ -64,5 +64,5 @@ Last updated: 2026-05-18.
 
 | ID | Status | P | Title |
 |---|---|---|---|
-| [0009](tasks/0009-fmql-semantic-apsw-backend.md) | todo | 1 | fmql-semantic — switch to apsw |
+| [0009](tasks/0009-fmql-semantic-apsw-backend.md) | done | 1 | fmql-semantic — switch to apsw |
 | [0019](tasks/0019-project-website-github-pages.md) | todo | 1 | Project website hosted on GitHub Pages |

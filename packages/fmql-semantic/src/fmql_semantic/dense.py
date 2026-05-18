@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-import sqlite3
 from typing import Sequence
 
 from sqlite_vec import serialize_float32  # type: ignore
 
+from fmql_semantic import _sqlite
+
 
 def dense_search(
-    conn: sqlite3.Connection,
+    conn: _sqlite.Connection,
     query_vec: Sequence[float],
     *,
     fetch_k: int,

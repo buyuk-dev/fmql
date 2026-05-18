@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-import sqlite3
+
+from fmql_semantic import _sqlite
 
 _WORD_RE = re.compile(r"\w+", re.UNICODE)
 
@@ -14,7 +15,7 @@ def _fts5_query(text: str) -> str:
 
 
 def sparse_search(
-    conn: sqlite3.Connection,
+    conn: _sqlite.Connection,
     query: str,
     *,
     fetch_k: int,

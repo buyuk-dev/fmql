@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "fmql-semantic"
-version = "0.1.2"
+version = "0.1.3"
 description = "Semantic (hybrid dense + sparse) search backend plugin for fmql."
 readme = "README.md"
 license = { text = "MIT" }
@@ -22,6 +22,7 @@ classifiers = [
 dependencies = [
     "fmql>=0.2",
     "litellm>=1.40",
+    "apsw>=3.42",
     "sqlite-vec>=0.1.6",
 ]
 

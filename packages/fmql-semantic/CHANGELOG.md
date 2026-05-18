@@ -2,6 +2,16 @@
 
 All notable changes to this package will be documented in this file.
 
+## [0.1.3] - 2026-05-18
+
+### Changed
+
+- Switched the SQLite backend from stdlib `sqlite3` to [`apsw`](https://github.com/rogerbinns/apsw). apsw ships pre-built wheels (macOS x86_64+arm64, Linux, Windows) linked against its own SQLite with `enable_load_extension()` always supported, removing the install caveat that excluded macOS system Python and many minimum-build Linux distro Pythons. A narrow compatibility shim (`fmql_semantic._sqlite`) keeps the rest of the code sqlite3-shaped. On-disk index format is unchanged; existing indexes remain readable.
+
+### Removed
+
+- The "Python build must support loadable-extension `sqlite3`" install caveat from the README, plus the macOS + pyenv rebuild workaround. Both are obsolete now that apsw guarantees the loader.
+
 ## [0.1.2] - 2026-04-21
 
 ### Fixed

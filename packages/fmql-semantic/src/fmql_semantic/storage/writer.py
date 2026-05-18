@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -8,6 +7,7 @@ from typing import Iterable, Sequence
 from sqlite_vec import serialize_float32  # type: ignore
 
 from fmql_semantic import __version__ as semantic_version
+from fmql_semantic import _sqlite
 from fmql_semantic.storage import meta as meta_mod
 from fmql_semantic.storage.connection import open_db
 from fmql_semantic.storage.schema import (
@@ -20,12 +20,12 @@ from fmql_semantic.storage.schema import (
 )
 
 
-def _drop_all(conn: sqlite3.Connection) -> None:
+def _drop_all(conn: _sqlite.Connection) -> None:
     for stmt in DROP_ALL:
         conn.execute(stmt)
 
 
-def _ensure_tables(conn: sqlite3.Connection, *, dim: int) -> None:
+def _ensure_tables(conn: _sqlite.Connection, *, dim: int) -> None:
     conn.execute(CREATE_META)
     conn.execute(CREATE_PACKETS)
     conn.execute(create_vectors_sql(dim))
@@ -40,7 +40,7 @@ def open_for_build(
     fields: Sequence[str],
     force: bool,
     fmql_version: str,
-) -> sqlite3.Connection:
+) -> _sqlite.Connection:
     """Open or create the index for writing.
 
     Validates format_version and model pin; on mismatch + force=True, drops everything.
@@ -88,13 +88,13 @@ def open_for_build(
     return conn
 
 
-def fetch_existing_hashes(conn: sqlite3.Connection) -> dict[str, tuple[int, str]]:
+def fetch_existing_hashes(conn: _sqlite.Connection) -> dict[str, tuple[int, str]]:
     """Return {packet_id: (rowid, content_hash)} for all currently indexed packets."""
     rows = conn.execute("SELECT id, packet_id, content_hash FROM packets").fetchall()
     return {pid: (rid, h) for rid, pid, h in rows}
 
 
-def delete_packets(conn: sqlite3.Connection, rowids: Iterable[int]) -> int:
+def delete_packets(conn: _sqlite.Connection, rowids: Iterable[int]) -> int:
     rowids_list = list(rowids)
     if not rowids_list:
         return 0
@@ -105,13 +105,13 @@ def delete_packets(conn: sqlite3.Connection, rowids: Iterable[int]) -> int:
     return len(rowids_list)
 
 
-def _next_rowid(conn: sqlite3.Connection) -> int:
+def _next_rowid(conn: _sqlite.Connection) -> int:
     row = conn.execute("SELECT COALESCE(MAX(id), 0) FROM packets").fetchone()
     return int(row[0]) + 1
 
 
 def upsert_batch(
-    conn: sqlite3.Connection,
+    conn: _sqlite.Connection,
     rows: Sequence[tuple[str, str, str]],
     embeddings: Sequence[Sequence[float]],
 ) -> None:

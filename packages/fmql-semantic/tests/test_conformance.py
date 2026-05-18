@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -13,7 +12,7 @@ from fmql.search.conformance import (
     assert_indexed_version_mismatch_raises,
     default_workspace_factory,
 )
-from fmql_semantic import SemanticBackend
+from fmql_semantic import SemanticBackend, _sqlite
 
 
 @pytest.fixture(autouse=True)
@@ -63,7 +62,7 @@ def test_info_tolerates_missing(tmp_path: Path):
 
 def test_version_mismatch_raises(tmp_path: Path):
     def _corrupt(location: str) -> None:
-        conn = sqlite3.connect(location)
+        conn = _sqlite.connect(location)
         try:
             conn.execute("UPDATE meta SET value='99' WHERE key='format_version'")
             conn.commit()

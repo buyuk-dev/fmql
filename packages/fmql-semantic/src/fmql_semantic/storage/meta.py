@@ -1,20 +1,19 @@
 from __future__ import annotations
 
-import sqlite3
-
 from fmql.search.errors import BackendUnavailableError, IndexVersionError
+from fmql_semantic import _sqlite
 from fmql_semantic.storage.schema import FORMAT_VERSION
 
 
-def read_all(conn: sqlite3.Connection) -> dict[str, str]:
+def read_all(conn: _sqlite.Connection) -> dict[str, str]:
     try:
         rows = conn.execute("SELECT key, value FROM meta").fetchall()
-    except sqlite3.OperationalError:
+    except _sqlite.OperationalError:
         return {}
     return {k: v for k, v in rows}
 
 
-def write(conn: sqlite3.Connection, values: dict[str, str]) -> None:
+def write(conn: _sqlite.Connection, values: dict[str, str]) -> None:
     conn.executemany(
         "INSERT INTO meta(key, value) VALUES(?, ?) "
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
