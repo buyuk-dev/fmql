@@ -1,6 +1,6 @@
 ---
 id: 0037
-title: `fmql view` command — open Cytoscape viewer with subgraph output
+title: "`fmql view` command — open Cytoscape viewer with subgraph output"
 status: open
 priority: 3
 created: 2026-05-17
