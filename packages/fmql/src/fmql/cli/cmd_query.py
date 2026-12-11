@@ -11,7 +11,7 @@ from typing import Optional
 import typer
 
 from fmql.cli._paths import STDIN_PATHS_MARKER, read_packet_ids_from_stdin
-from fmql.cli._run import cli_guard, parse_depth, resolve_workspace, run_plan
+from fmql.cli._run import cli_guard, fast_option, parse_depth, resolve_workspace, run_plan
 from fmql.cypher import compile_cypher_ast, parse_cypher
 from fmql.cypher.ast import ReturnVar
 from fmql.diagnostics import maybe_emit_warnings
@@ -96,6 +96,7 @@ def query_cmd(
         False, "--dry-run", help="With SET/REMOVE: preview changes without writing."
     ),
     yes: bool = typer.Option(False, "--yes", help="With SET/REMOVE: skip the confirmation prompt."),
+    fast: bool = fast_option(),
     limit: Optional[int] = typer.Option(
         None,
         "--limit",
@@ -173,7 +174,11 @@ def query_cmd(
         return 0
 
     execution = compile_cypher_ast(ast, ws)
-    code = run_plan(execution.plan, dry_run=dry_run, yes=yes) if execution.plan is not None else 0
+    code = (
+        run_plan(execution.plan, dry_run=dry_run, yes=yes, fast=fast)
+        if execution.plan is not None
+        else 0
+    )
 
     if execution.result is not None and code == 0:
         result = execution.result

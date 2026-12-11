@@ -82,3 +82,24 @@ def test_deserialize_unexpected_keys():
     payload = json.dumps({"header": {}, "body": "", "extra": True})
     result = _invoke(payload)
     assert result.exit_code == 2
+
+
+def test_deserialize_yaml_keeps_header_formatting_by_default():
+    src = "header:\n  title: 'Today'  # note\n  tags: [inbox]\nbody: |\n  x\n"
+    result = _invoke(src, "--format", "yaml")
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "---\ntitle: 'Today'\ntags: [inbox]\n---\nx\n"
+
+
+def test_deserialize_fast_writes_same_values_without_formatting():
+    src = "header:\n  title: 'Today'  # note\n  tags: [inbox]\n  n: 0023\nbody: |\n  x\n"
+    result = _invoke(src, "--format", "yaml", "--fast")
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "---\ntitle: Today\ntags:\n- inbox\nn: 23\n---\nx\n"
+
+
+def test_deserialize_json_fast():
+    payload = json.dumps({"header": {"title": "yes", "tags": ["inbox"]}, "body": "x\n"})
+    result = _invoke(payload, "--fast")
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "---\ntitle: 'yes'\ntags:\n- inbox\n---\nx\n"

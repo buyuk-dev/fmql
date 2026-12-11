@@ -1,31 +1,20 @@
 from __future__ import annotations
 
-import io
 import re
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
-from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.error import YAMLError
 
 from fmql.errors import ParseError
 from fmql.packet import Packet
 from fmql.types import PacketId
+from fmql.yaml_io import dump_fast, dump_round_trip, load_fast, load_round_trip
+from fmql.yaml_sync import sync
 
 BOM = "\ufeff"
 FENCE = "---"
-
-
-def _make_yaml() -> YAML:
-    yaml = YAML(typ="rt", pure=True)
-    yaml.preserve_quotes = True
-    yaml.width = 10_000
-    yaml.indent(mapping=2, sequence=4, offset=2)
-    return yaml
-
-
-_YAML = _make_yaml()
 
 
 def _detect_eol(text: str) -> str:
@@ -36,14 +25,16 @@ def _detect_eol(text: str) -> str:
     return "\n"
 
 
-def _load_yaml(text: str) -> CommentedMap:
+def _load_yaml(text: str, *, fast: bool) -> dict[str, Any]:
+    if not text.strip():
+        return {} if fast else CommentedMap()
     try:
-        data = _YAML.load(text) if text.strip() else CommentedMap()
+        data = load_fast(text) if fast else load_round_trip(text)
     except YAMLError as e:
         raise ParseError(f"invalid YAML frontmatter: {e}") from e
     if data is None:
-        return CommentedMap()
-    if not isinstance(data, CommentedMap):
+        return {} if fast else CommentedMap()
+    if not isinstance(data, dict):
         raise ParseError(f"frontmatter must be a YAML mapping, got {type(data).__name__}")
     return data
 
@@ -61,10 +52,11 @@ def parse(text: str, *, abspath: Path, pid: Optional[PacketId] = None) -> Packet
     """Parse a frontmatter+markdown string into a :class:`Packet`.
 
     Splits a leading YAML frontmatter block (delimited by ``---`` fences) from
-    the markdown body. The returned packet preserves enough state to round-trip
-    losslessly via :func:`serialize_packet`: BOM prefix, line-ending style
-    (``\\n`` vs ``\\r\\n``), fence delimiters, EOF newline, and YAML quoting /
-    key order on untouched fields.
+    the markdown body. The frontmatter is read on the fast path into plain
+    Python values. The returned packet also keeps the frontmatter's source
+    text, so it round-trips losslessly via :func:`serialize_packet`: BOM
+    prefix, line-ending style (``\\n`` vs ``\\r\\n``), fence delimiters, EOF
+    newline, and YAML comments / quoting / key order on untouched fields.
 
     Args:
         text: Raw file contents.
@@ -95,7 +87,7 @@ def parse(text: str, *, abspath: Path, pid: Optional[PacketId] = None) -> Packet
         body = text[m.end() :]
         has_fm = True
 
-    frontmatter = _load_yaml(fm_text) if has_fm else CommentedMap()
+    frontmatter = _load_yaml(fm_text, fast=True) if has_fm else {}
 
     return Packet(
         id=pid if pid is not None else abspath.as_posix(),
@@ -107,6 +99,7 @@ def parse(text: str, *, abspath: Path, pid: Optional[PacketId] = None) -> Packet
         eol=eol,
         newline_at_eof=newline_at_eof,
         has_frontmatter=has_fm,
+        raw_frontmatter=fm_text,
     )
 
 
@@ -134,25 +127,39 @@ def parse_file(path: Path, *, pid: Optional[PacketId] = None) -> Packet:
     return parse(text, abspath=path, pid=pid)
 
 
-def dump_yaml(data: CommentedMap) -> str:
-    buf = io.StringIO()
-    _YAML.dump(data, buf)
-    return buf.getvalue()
+def round_trip_frontmatter(packet: Packet, values: Optional[dict[str, Any]] = None) -> CommentedMap:
+    """A fresh round-trip map holding ``values`` (default: the packet's
+    frontmatter) in the packet's source formatting: comments, quoting and
+    layout survive wherever the values did not change.
+
+    Edits that keep formatting start from this map.
+    """
+    source = _load_yaml(packet.raw_frontmatter, fast=False)
+    return sync(source, packet.frontmatter if values is None else values)
+
+
+def _dump_frontmatter(packet: Packet, fm: dict[str, Any], *, fast: bool) -> str:
+    if fast:
+        return dump_fast(fm)
+    if not isinstance(fm, CommentedMap):
+        fm = round_trip_frontmatter(packet, fm)
+    return dump_round_trip(fm)
 
 
 def serialize_packet(
     packet: Packet,
     *,
-    frontmatter: Optional[CommentedMap] = None,
+    frontmatter: Optional[dict[str, Any]] = None,
     body: Optional[str] = None,
     force_frontmatter: Optional[bool] = None,
+    fast: bool = False,
 ) -> str:
     """Serialize a :class:`Packet` back to a string.
 
     Round-trips byte-exactly when ``packet`` is unmodified: BOM prefix, line
-    endings, fence delimiters, EOF newline, and YAML quoting / key order on
-    untouched fields are all preserved. Re-exported at the top level as
-    :func:`fmql.serialize`.
+    endings, fence delimiters, EOF newline, and YAML comments / quoting / key
+    order on untouched fields are all preserved. Re-exported at the top level
+    as :func:`fmql.serialize`.
 
     Args:
         packet: The packet to serialize.
@@ -165,6 +172,9 @@ def serialize_packet(
             a frontmatter block at all. ``None`` (default) emits a block when
             the source had one or when the (effective) frontmatter is
             non-empty; ``True`` always emits; ``False`` never emits.
+        fast: Write the frontmatter on the fast path (libyaml): much quicker,
+            same values, but the source's comments, quoting and layout are
+            not kept. Default ``False`` keeps them.
     """
     fm = packet.frontmatter if frontmatter is None else frontmatter
     b = packet.body if body is None else body
@@ -181,7 +191,7 @@ def serialize_packet(
         if len(fm) == 0:
             yaml_text = ""
         else:
-            yaml_text = dump_yaml(fm)
+            yaml_text = _dump_frontmatter(packet, fm, fast=fast)
             if eol != "\n":
                 yaml_text = yaml_text.replace("\n", eol)
         body_out = b

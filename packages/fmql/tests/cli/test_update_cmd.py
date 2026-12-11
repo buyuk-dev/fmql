@@ -185,3 +185,52 @@ def test_update_filter_by_virtual_slug(tmp_path: Path):
     assert result.exit_code == 0, (result.output, result.stderr)
     assert "status: done" in (tmp_path / "alpha.md").read_text(encoding="utf-8")
     assert "status: todo" in (tmp_path / "bravo.md").read_text(encoding="utf-8")
+
+
+def _write_commented(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / "a.md"
+    path.write_text("---\nstatus: 'todo'  # why\ntags: [x]\n---\nbody\n", encoding="utf-8")
+    return path
+
+
+def test_update_keeps_formatting_by_default(tmp_path: Path):
+    path = _write_commented(tmp_path)
+    result = CliRunner().invoke(
+        app, ["update", 'MATCH (n) SET n.status = "done"', "-w", str(tmp_path), "--yes"]
+    )
+    assert result.exit_code == 0, (result.output, result.stderr)
+    assert path.read_text(encoding="utf-8") == "---\nstatus: 'done'  # why\ntags: [x]\n---\nbody\n"
+
+
+def test_update_fast_writes_values_without_formatting(tmp_path: Path):
+    path = _write_commented(tmp_path)
+    result = CliRunner().invoke(
+        app,
+        ["update", 'MATCH (n) SET n.status = "done"', "-w", str(tmp_path), "--yes", "--fast"],
+    )
+    assert result.exit_code == 0, (result.output, result.stderr)
+    assert path.read_text(encoding="utf-8") == "---\nstatus: done\ntags:\n- x\n---\nbody\n"
+
+
+def test_update_fast_dry_run_shows_fast_diff(tmp_path: Path):
+    path = _write_commented(tmp_path)
+    before = path.read_text(encoding="utf-8")
+    result = CliRunner().invoke(
+        app,
+        ["update", 'MATCH (n) SET n.status = "done"', "-w", str(tmp_path), "--dry-run", "--fast"],
+    )
+    assert result.exit_code == 0, (result.output, result.stderr)
+    assert "+status: done\n" in result.stdout
+    assert "+- x\n" in result.stdout
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_query_with_set_accepts_fast(tmp_path: Path):
+    path = _write_commented(tmp_path)
+    result = CliRunner().invoke(
+        app,
+        ["query", 'MATCH (n) SET n.status = "done"', "-w", str(tmp_path), "--yes", "--fast"],
+    )
+    assert result.exit_code == 0, (result.output, result.stderr)
+    assert path.read_text(encoding="utf-8") == "---\nstatus: done\ntags:\n- x\n---\nbody\n"

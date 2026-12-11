@@ -14,13 +14,11 @@ had no frontmatter at all). ``body`` is the raw markdown body string.
 
 from __future__ import annotations
 
-import io
 import json
 from enum import Enum
 from pathlib import Path
 from typing import Any, Optional
 
-from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.error import YAMLError
 from ruamel.yaml.scalarstring import LiteralScalarString
@@ -29,6 +27,7 @@ from fmql.errors import FmqlError, ParseError
 from fmql.packet import Packet
 from fmql.parser import serialize_packet
 from fmql.serialization import json_default
+from fmql.yaml_io import dump_round_trip, load_fast, load_round_trip
 
 _DEFAULT_ABSPATH = Path("<deserialized>")
 
@@ -36,17 +35,6 @@ _DEFAULT_ABSPATH = Path("<deserialized>")
 class SerializeFormat(str, Enum):
     json = "json"
     yaml = "yaml"
-
-
-def _make_io_yaml() -> YAML:
-    yaml = YAML(typ="rt", pure=True)
-    yaml.preserve_quotes = True
-    yaml.width = 10_000
-    yaml.indent(mapping=2, sequence=4, offset=2)
-    return yaml
-
-
-_IO_YAML = _make_io_yaml()
 
 
 def to_obj(packet: Packet) -> dict[str, Any]:
@@ -68,9 +56,7 @@ def to_yaml(packet: Packet) -> str:
     body = obj.get("body", "")
     if isinstance(body, str) and "\n" in body:
         obj["body"] = LiteralScalarString(body)
-    buf = io.StringIO()
-    _IO_YAML.dump(obj, buf)
-    return buf.getvalue()
+    return dump_round_trip(obj)
 
 
 def from_obj(obj: Any, *, abspath: Optional[Path] = None) -> Packet:
@@ -119,9 +105,12 @@ def from_json(text: str, *, abspath: Optional[Path] = None) -> Packet:
     return from_obj(obj, abspath=abspath)
 
 
-def from_yaml(text: str, *, abspath: Optional[Path] = None) -> Packet:
+def from_yaml(text: str, *, abspath: Optional[Path] = None, fast: bool = False) -> Packet:
+    """Build a packet from YAML ``{header, body}`` text. ``fast`` reads it on
+    the fast path, so the header's formatting is not kept."""
+    load = load_fast if fast else load_round_trip
     try:
-        obj = _IO_YAML.load(text) if text.strip() else {}
+        obj = load(text) if text.strip() else {}
     except YAMLError as e:
         raise ParseError(f"invalid YAML: {e}") from e
     if obj is None:
@@ -129,14 +118,16 @@ def from_yaml(text: str, *, abspath: Optional[Path] = None) -> Packet:
     return from_obj(obj, abspath=abspath)
 
 
-def deserialize_to_markdown(text: str, *, fmt: SerializeFormat) -> str:
+def deserialize_to_markdown(text: str, *, fmt: SerializeFormat, fast: bool = False) -> str:
+    """Rebuild a frontmatter document. ``fast`` writes it on the fast path:
+    same values, but a YAML header's comments and quoting are not kept."""
     if fmt is SerializeFormat.json:
         packet = from_json(text)
     elif fmt is SerializeFormat.yaml:
-        packet = from_yaml(text)
+        packet = from_yaml(text, fast=fast)
     else:
         raise FmqlError(f"unknown format: {fmt!r}")
-    return serialize_packet(packet)
+    return serialize_packet(packet, fast=fast)
 
 
 def serialize_packet_to(packet: Packet, *, fmt: SerializeFormat) -> str:

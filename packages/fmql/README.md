@@ -108,7 +108,7 @@ Official plugins live alongside core in the [fmql monorepo](https://github.com/b
 | `describe` | Workspace introspection | `fmql describe -w ./project` |
 | `update` | Pattern-match and edit packets (`MATCH ... [SET\|REMOVE]`) | `fmql update 'MATCH (t) SET t.depends_on = field(resolve(t.depends_on, "slug"), "slug")' -w ./project` |
 | `subgraph` | Reachability closure around seed packets as `{nodes, edges}` JSON | `fmql subgraph 'MATCH (t) WHERE t.uuid = "task-1" RETURN t' -w ./project --follow blocked_by` |
-| `search` | Run a search backend against a workspace/index | `fmql search 'alice' -w ./project` |
+| `search` | Run a search backend against a workspace/index (`grep` matches the body, then the frontmatter as YAML lines such as `status: done`) | `fmql search 'alice' -w ./project` |
 | `index` | Build an index for an indexed backend | `fmql index --backend semantic -w ./project --out ./project/.fmql/semantic` |
 | `list-backends` | Enumerate discovered search backends | `fmql list-backends` |
 | `serialize` | Emit a single document as `{header, body}` JSON or YAML | `fmql serialize notes/today.md --format json` |
@@ -142,6 +142,7 @@ Common flags:
 - `--limit N` — on `query`: cap output rows. With an in-query `LIMIT`, the more restrictive cap wins.
 - `--diagnose` — on `query`: emit stderr `warning:` lines for reference values the active resolver could not match. Off by default; costs one extra workspace scan per relationship field. Enable globally for a workspace via `fmql.diagnose: true` in `WORKSPACE.md`. `subgraph` emits the same warnings unconditionally (no flag — edge traversal is its whole purpose).
 - `--dry-run`, `--yes` — preview or auto-confirm on `query` / `update` when the query has a `SET` or `REMOVE`.
+- `--fast` — on `query` / `update` (with `SET` or `REMOVE`) and `deserialize`: write frontmatter on the fast path. Much quicker and the values are the same, but comments, quoting, one-line lists and indentation are not kept (see [Fast writes](#fast-writes)).
 
 Run `fmql <command> --help` for the full flag list on any command.
 
@@ -305,7 +306,7 @@ When the first positional argument evaluates to a list, the call is broadcast el
 
 Compose `field` and `resolve` for the common id-to-field migrations: `field(resolve(t.depends_on, "id"), "slug")` reads each `depends_on` value, looks up the packet whose `id` matches, and returns that packet's `slug` field.
 
-Both `fmql query` (when `SET`/`REMOVE` is present) and `fmql update` accept `--dry-run` (preview the diff without writing) and `--yes` (skip the confirm prompt).
+Both `fmql query` (when `SET`/`REMOVE` is present) and `fmql update` accept `--dry-run` (preview the diff without writing) and `--yes` (skip the confirm prompt). Both also accept `--fast` (see [Fast writes](#fast-writes)).
 
 #### Cypher subset — divergences from Neo4j
 
@@ -628,6 +629,24 @@ plan.apply(confirm=False)   # write
 
 **Formatting.** fmql re-emits edited YAML with 2-space mapping indent and 4-space sequence offset (ruamel defaults with explicit offset). Files that don't conform can still be parsed; only edited files are re-emitted, and untouched keys round-trip byte-for-byte.
 
+### Fast writes
+
+Reads always take the fast path: frontmatter is parsed with PyYAML on libyaml's C parser, into plain Python values. A write keeps formatting by default: the edit goes through ruamel.yaml's round-trip writer, as above, and list items keep their own comments when items around them are removed, inserted or moved. Pass `--fast` (CLI) or `fast=True` (Python) to write on the fast path instead. It is several times quicker on large workspaces, and the values are the same, but the frontmatter is re-emitted plainly: comments are dropped, quoting is only what the values need, lists are in block style, and indentation is PyYAML's.
+
+```bash
+fmql update 'MATCH (t) SET t.reviewed = true' -w ./project --yes --fast
+```
+
+```python
+plan = Query(ws).where(status="active").set(status="reviewed")
+print(plan.dry_run(fast=True))       # the diff a fast write makes
+plan.apply(confirm=False, fast=True)
+```
+
+Every `EditPlan` method that renders or writes takes `fast` (`compile`, `preview`, `preview_diff`, `dry_run`, `summary`, `has_changes`, `apply`), as do `fmql.serialize` / `Packet.serialize` and `deserialize`. A fast edit that leaves a file's values unchanged leaves the file untouched.
+
+Both paths read YAML 1.2 exactly as ruamel.yaml does: `yes`/`on` stay strings, `0023` is the integer 23, `1e3` is a float. Frontmatter libyaml cannot read the same way (explicit `!tags`, `<<` merge keys, duplicate keys, input libyaml rejects) is read by ruamel.yaml instead, so its values never differ. If PyYAML was built without libyaml, every read and write takes the round-trip path.
+
 ## Document JSON / YAML I/O
 
 `fmql serialize` and `fmql deserialize` round-trip a single markdown-with-frontmatter document through a canonical `{header, body}` shape — useful for piping into other tools, generating documents programmatically, or embedding fmql output in a larger data pipeline.
@@ -648,6 +667,8 @@ fmql serialize notes/today.md --format json
 ```bash
 cat doc.json | fmql deserialize --format json > notes/today.md
 ```
+
+`deserialize --fast` writes the header on the fast path (see [Fast writes](#fast-writes)).
 
 `header` semantics on `deserialize`:
 

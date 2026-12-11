@@ -6,7 +6,7 @@ from typing import Optional
 import typer
 
 from fmql.cli._paths import STDIN_PATHS_MARKER, read_packet_ids_from_stdin
-from fmql.cli._run import cli_guard, resolve_workspace, run_plan
+from fmql.cli._run import cli_guard, fast_option, resolve_workspace, run_plan
 from fmql.cypher import compile_cypher_ast, parse_cypher
 from fmql.diagnostics import maybe_emit_warnings
 from fmql.errors import CypherError, FmqlError
@@ -39,6 +39,7 @@ def update_cmd(
     ),
     dry_run: bool = typer.Option(False, "--dry-run"),
     yes: bool = typer.Option(False, "--yes"),
+    fast: bool = fast_option(),
 ) -> int:
     if stdin_marker is not None and stdin_marker != STDIN_PATHS_MARKER:
         raise FmqlError(
@@ -65,7 +66,7 @@ def update_cmd(
         pre_filter_ids = frozenset(read_packet_ids_from_stdin(ws_root))
 
     execution = compile_cypher_ast(ast, ws, pre_filter_ids=pre_filter_ids)
-    code = run_plan(execution.plan, dry_run=dry_run, yes=yes)
+    code = run_plan(execution.plan, dry_run=dry_run, yes=yes, fast=fast)
     if ast.pattern.rels:
         maybe_emit_warnings(ws, (rel.field for rel in ast.pattern.rels), diagnose=diagnose)
     return code

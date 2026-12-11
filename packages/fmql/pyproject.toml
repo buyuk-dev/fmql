@@ -37,6 +37,7 @@ classifiers = [
 ]
 dependencies = [
     "ruamel.yaml>=0.18",
+    "pyyaml>=6.0",
     "typer>=0.12",
     "lark>=1.1",
 ]

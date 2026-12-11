@@ -42,6 +42,15 @@ def test_bad_yaml_skipped_with_warning(tmp_path: Path):
     assert "bad.md" not in ws.packets
 
 
+@pytest.mark.parametrize("value", ["2024-13-45", "2024-02-30 10:00:00", "-_", "._"])
+def test_impossible_number_or_date_skipped_with_warning(tmp_path: Path, value: str):
+    (tmp_path / "good.md").write_text("---\nx: 1\n---\n", encoding="utf-8")
+    (tmp_path / "bad.md").write_text(f"---\nx: {value}\n---\n", encoding="utf-8")
+    with pytest.warns(UserWarning, match="skipped bad.md"):
+        ws = Workspace(tmp_path)
+    assert list(ws.packets) == ["good.md"]
+
+
 def test_no_frontmatter_file_still_indexed(make_workspace):
     ws = make_workspace(
         {

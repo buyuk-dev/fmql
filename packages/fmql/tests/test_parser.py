@@ -62,6 +62,12 @@ def test_invalid_yaml_raises():
         parse(text, pid="x.md", abspath=_fake_path())
 
 
+@pytest.mark.parametrize("value", ["2024-13-45", "2024-02-30 10:00:00", "-_", "0x_", "._"])
+def test_impossible_number_or_date_raises(value: str):
+    with pytest.raises(ParseError, match="impossible number or date"):
+        parse(f"---\nx: {value}\n---\n", pid="x.md", abspath=_fake_path())
+
+
 def test_parse_file_round_trip(tmp_path: Path):
     p = tmp_path / "a.md"
     p.write_text("---\nx: 1\n---\nbody\n", encoding="utf-8")

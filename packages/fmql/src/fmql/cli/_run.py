@@ -3,12 +3,23 @@ from __future__ import annotations
 import functools
 import sys
 from pathlib import Path
-from typing import Callable, Optional, Union
+from typing import Any, Callable, Optional, Union
 
 import typer
 
 from fmql.edits import EditPlan
 from fmql.errors import FmqlError
+
+
+def fast_option() -> Any:
+    return typer.Option(
+        False,
+        "--fast",
+        help=(
+            "Write frontmatter on the fast path: much quicker, same values, but "
+            "comments, quoting, one-line lists and key layout are not kept."
+        ),
+    )
 
 
 def parse_depth(depth: str) -> Union[int, str]:
@@ -51,7 +62,7 @@ def confirm_prompt(msg: str = "Apply these changes? [y/N] ") -> bool:
         return False
 
 
-def run_plan(plan: EditPlan, *, dry_run: bool, yes: bool) -> int:
+def run_plan(plan: EditPlan, *, dry_run: bool, yes: bool, fast: bool = False) -> int:
     """Render preview/apply and return an exit code.
 
     Exit codes:
@@ -59,9 +70,9 @@ def run_plan(plan: EditPlan, *, dry_run: bool, yes: bool) -> int:
       1 — all files errored; nothing written.
       2 — user aborted at confirm.
     """
-    errors_text = plan.preview_errors()
-    diff_text = plan.preview_diff()
-    summary = plan.summary()
+    errors_text = plan.preview_errors(fast=fast)
+    diff_text = plan.preview_diff(fast=fast)
+    summary = plan.summary(fast=fast)
 
     if errors_text:
         typer.echo(errors_text, nl=False, err=True)
@@ -72,11 +83,11 @@ def run_plan(plan: EditPlan, *, dry_run: bool, yes: bool) -> int:
         typer.echo(summary, err=True)
         return 0
 
-    if not plan.has_changes():
+    if not plan.has_changes(fast=fast):
         if diff_text:
             typer.echo(diff_text, nl=False)
         typer.echo(summary, err=True)
-        has_errors = any(c.error is not None for c in plan.compile())
+        has_errors = any(c.error is not None for c in plan.compile(fast=fast))
         return 1 if has_errors else 0
 
     confirm = not yes
@@ -88,11 +99,12 @@ def run_plan(plan: EditPlan, *, dry_run: bool, yes: bool) -> int:
         confirm=confirm,
         confirm_fn=_confirm_fn if confirm else None,
         preview_out=(lambda t: typer.echo(t, nl=False)) if confirm else None,
+        fast=fast,
     )
     if report.aborted:
         typer.echo("aborted.", err=True)
         return 2
-    typer.echo(plan.summary(), err=True)
+    typer.echo(plan.summary(fast=fast), err=True)
     if report.errors and not report.written:
         return 1
     return 0

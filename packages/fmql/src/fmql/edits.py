@@ -60,7 +60,7 @@ def _type_name(value: Any) -> str:
     return type(value).__name__
 
 
-def _apply_op(fm: CommentedMap, op: EditOp) -> Optional[str]:
+def _apply_op(fm: dict[str, Any], op: EditOp) -> Optional[str]:
     kind = op.kind
     if kind == "error":
         return op.args["message"]
@@ -86,14 +86,7 @@ def _apply_op(fm: CommentedMap, op: EditOp) -> Optional[str]:
                 continue
             if new in fm:
                 return f"rename target already exists: {new}"
-            keys = list(fm)
-            index = keys.index(old)
-            value = fm[old]
-            ca_entry = fm.ca.items.pop(old, None)
-            fm.insert(index, new, value)
-            if ca_entry is not None:
-                fm.ca.items[new] = ca_entry
-            del fm[old]
+            _rename_key(fm, old, new)
         return None
 
     if kind == "append":
@@ -128,7 +121,24 @@ def _apply_op(fm: CommentedMap, op: EditOp) -> Optional[str]:
     raise ValueError(f"unknown op kind: {kind}")
 
 
-def _apply_ops_to_map(fm: CommentedMap, ops: list[EditOp]) -> Optional[str]:
+def _rename_key(fm: dict[str, Any], old: str, new: str) -> None:
+    """Rename in place, keeping the key's position (and, in a round-trip map,
+    its comment)."""
+    if isinstance(fm, CommentedMap):
+        index = list(fm).index(old)
+        value = fm[old]
+        ca_entry = fm.ca.items.pop(old, None)
+        fm.insert(index, new, value)
+        if ca_entry is not None:
+            fm.ca.items[new] = ca_entry
+        del fm[old]
+        return
+    items = [(new if key == old else key, value) for key, value in fm.items()]
+    fm.clear()
+    fm.update(items)
+
+
+def _apply_ops_to_map(fm: dict[str, Any], ops: list[EditOp]) -> Optional[str]:
     """Apply ops in order. Returns the first error message, or None on success.
 
     On error, does NOT continue — caller decides per-file all-or-nothing.
@@ -142,15 +152,25 @@ def _apply_ops_to_map(fm: CommentedMap, ops: list[EditOp]) -> Optional[str]:
 
 @dataclass
 class EditPlan:
+    """Edits to apply to workspace files.
+
+    Every method that renders or writes the edited files takes ``fast``.
+    ``fast=False`` (default) keeps each file's comments, quoting, flow-style
+    lists and key order. ``fast=True`` writes the frontmatter on the fast path
+    instead: much quicker, same values, no formatting kept, and files whose
+    values do not change are left untouched.
+    """
+
     workspace: "Workspace"
     ops: list[EditOp] = field(default_factory=list)
-    _compiled: Optional[list[FileChange]] = field(default=None, init=False, repr=False)
+    _compiled: dict[bool, list[FileChange]] = field(default_factory=dict, init=False, repr=False)
 
-    def compile(self) -> list[FileChange]:
-        if self._compiled is not None:
-            return self._compiled
+    def compile(self, *, fast: bool = False) -> list[FileChange]:
+        if fast in self._compiled:
+            return self._compiled[fast]
 
-        from fmql.parser import serialize_packet
+        from fmql.packet import same_value
+        from fmql.parser import round_trip_frontmatter, serialize_packet
 
         by_pid: dict[PacketId, list[EditOp]] = {}
         order: list[PacketId] = []
@@ -168,8 +188,8 @@ class EditPlan:
             with open(packet.abspath, "r", encoding="utf-8", newline="") as f:
                 before = f.read()
             pkt_ops = by_pid[pid]
-            fm_copy = deepcopy(packet.frontmatter)
-            err = _apply_ops_to_map(fm_copy, pkt_ops)
+            fm = deepcopy(packet.frontmatter) if fast else round_trip_frontmatter(packet)
+            err = _apply_ops_to_map(fm, pkt_ops)
             if err is not None:
                 changes.append(
                     FileChange(
@@ -181,7 +201,10 @@ class EditPlan:
                     )
                 )
                 continue
-            after = serialize_packet(packet, frontmatter=fm_copy)
+            if fast and same_value(fm, packet.frontmatter):
+                after = before
+            else:
+                after = serialize_packet(packet, frontmatter=fm, fast=fast)
             changes.append(
                 FileChange(
                     packet_id=pid,
@@ -191,15 +214,15 @@ class EditPlan:
                 )
             )
 
-        self._compiled = changes
+        self._compiled[fast] = changes
         return changes
 
-    def preview(self) -> str:
-        return self.preview_errors() + self.preview_diff()
+    def preview(self, *, fast: bool = False) -> str:
+        return self.preview_errors(fast=fast) + self.preview_diff(fast=fast)
 
-    def preview_diff(self) -> str:
+    def preview_diff(self, *, fast: bool = False) -> str:
         parts: list[str] = []
-        for c in self.compile():
+        for c in self.compile(fast=fast):
             if c.error is not None:
                 continue
             if c.before == c.after:
@@ -214,25 +237,25 @@ class EditPlan:
             parts.extend(diff)
         return "".join(parts)
 
-    def preview_errors(self) -> str:
+    def preview_errors(self, *, fast: bool = False) -> str:
         parts: list[str] = []
-        for c in self.compile():
+        for c in self.compile(fast=fast):
             if c.error is not None:
                 parts.append(f"!! {c.packet_id}: {c.error}\n")
         return "".join(parts)
 
-    def dry_run(self) -> str:
-        return self.preview()
+    def dry_run(self, *, fast: bool = False) -> str:
+        return self.preview(fast=fast)
 
-    def summary(self) -> str:
-        changes = self.compile()
+    def summary(self, *, fast: bool = False) -> str:
+        changes = self.compile(fast=fast)
         changed = sum(1 for c in changes if c.error is None and c.before != c.after)
         noop = sum(1 for c in changes if c.error is None and c.before == c.after)
         errored = sum(1 for c in changes if c.error is not None)
         return f"{changed} changed, {errored} skipped (error), {noop} no-op"
 
-    def has_changes(self) -> bool:
-        return any(c.error is None and c.before != c.after for c in self.compile())
+    def has_changes(self, *, fast: bool = False) -> bool:
+        return any(c.error is None and c.before != c.after for c in self.compile(fast=fast))
 
     def apply(
         self,
@@ -240,15 +263,16 @@ class EditPlan:
         confirm: bool = True,
         confirm_fn: Optional[Callable[[str], bool]] = None,
         preview_out: Optional[Callable[[str], None]] = None,
+        fast: bool = False,
     ) -> ApplyReport:
         from fmql.parser import parse_file
 
-        changes = self.compile()
+        changes = self.compile(fast=fast)
         report = ApplyReport()
 
-        if confirm and self.has_changes():
+        if confirm and self.has_changes(fast=fast):
             if preview_out is not None:
-                preview_out(self.preview())
+                preview_out(self.preview(fast=fast))
             if confirm_fn is None:
                 from fmql.cli._run import confirm_prompt
 

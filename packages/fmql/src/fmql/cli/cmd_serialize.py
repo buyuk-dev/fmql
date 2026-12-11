@@ -7,7 +7,7 @@ from typing import Optional
 import typer
 
 from fmql.cli._paths import normalize_to_workspace
-from fmql.cli._run import resolve_workspace
+from fmql.cli._run import fast_option, resolve_workspace
 from fmql.document_io import (
     SerializeFormat,
     deserialize_to_markdown,
@@ -68,10 +68,11 @@ def deserialize_cmd(
         "-f",
         help="Input format: json (default) | yaml.",
     ),
+    fast: bool = fast_option(),
 ) -> None:
     text = sys.stdin.read()
     try:
-        output = deserialize_to_markdown(text, fmt=fmt)
+        output = deserialize_to_markdown(text, fmt=fmt, fast=fast)
     except FmqlError as e:
         typer.echo(f"error: {e}", err=True)
         raise typer.Exit(code=2)

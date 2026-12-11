@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import io
 import re
 from typing import TYPE_CHECKING
 
-from ruamel.yaml import YAML
-
 from fmql.search.types import BackendInfo, SearchHit
+from fmql.yaml_io import dump_fast
 
 if TYPE_CHECKING:
     from fmql.workspace import Workspace
@@ -18,10 +16,6 @@ class GrepBackend:
     """Scan-based text search. No index, no build step."""
 
     name = "grep"
-
-    def __init__(self) -> None:
-        self._yaml = YAML(typ="safe", pure=True)
-        self._yaml.default_flow_style = False
 
     def query(
         self,
@@ -66,8 +60,7 @@ class GrepBackend:
                 if len(hits) >= k:
                     break
                 continue
-            fm = self._dump_frontmatter(packet.as_plain())
-            if predicate(fm):
+            if predicate(self._frontmatter_text(packet.as_plain())):
                 hits.append(SearchHit(packet_id=pid, score=1.0))
                 if len(hits) >= k:
                     break
@@ -78,12 +71,6 @@ class GrepBackend:
 
         return BackendInfo(name=self.name, version=__version__, kind="scan")
 
-    def _dump_frontmatter(self, data: dict) -> str:
-        if not data:
-            return ""
-        buf = io.StringIO()
-        try:
-            self._yaml.dump(data, buf)
-        except Exception:
-            return repr(data)
-        return buf.getvalue()
+    def _frontmatter_text(self, data: dict) -> str:
+        """The frontmatter as YAML text, one ``key: value`` per line."""
+        return dump_fast(data) if data else ""
