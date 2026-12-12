@@ -155,10 +155,12 @@ class EditPlan:
     """Edits to apply to workspace files.
 
     Every method that renders or writes the edited files takes ``fast``.
-    ``fast=False`` (default) keeps each file's comments, quoting, flow-style
-    lists and key order. ``fast=True`` writes the frontmatter on the fast path
-    instead: much quicker, same values, no formatting kept, and files whose
-    values do not change are left untouched.
+    ``fast=False`` (default) writes with the round-trip writer: a file read
+    without ``fast`` keeps its comments, quoting, flow-style lists and key
+    order, and one read with ``fast=True`` is written as plain YAML.
+    ``fast=True`` writes the frontmatter on the fast path instead: much
+    quicker, same values, no formatting kept, and files whose values do not
+    change are left untouched.
     """
 
     workspace: "Workspace"
@@ -170,7 +172,7 @@ class EditPlan:
             return self._compiled[fast]
 
         from fmql.packet import same_value
-        from fmql.parser import round_trip_frontmatter, serialize_packet
+        from fmql.parser import serialize_packet
 
         by_pid: dict[PacketId, list[EditOp]] = {}
         order: list[PacketId] = []
@@ -188,8 +190,8 @@ class EditPlan:
             with open(packet.abspath, "r", encoding="utf-8", newline="") as f:
                 before = f.read()
             pkt_ops = by_pid[pid]
-            fm = deepcopy(packet.frontmatter) if fast else round_trip_frontmatter(packet)
-            err = _apply_ops_to_map(fm, pkt_ops)
+            fm_copy = deepcopy(packet.frontmatter)
+            err = _apply_ops_to_map(fm_copy, pkt_ops)
             if err is not None:
                 changes.append(
                     FileChange(
@@ -201,10 +203,10 @@ class EditPlan:
                     )
                 )
                 continue
-            if fast and same_value(fm, packet.frontmatter):
+            if fast and same_value(fm_copy, packet.frontmatter):
                 after = before
             else:
-                after = serialize_packet(packet, frontmatter=fm, fast=fast)
+                after = serialize_packet(packet, frontmatter=fm_copy, fast=fast)
             changes.append(
                 FileChange(
                     packet_id=pid,
@@ -293,7 +295,9 @@ class EditPlan:
             tmp = c.abspath.with_suffix(c.abspath.suffix + ".tmp")
             tmp.write_text(c.after, encoding="utf-8", newline="")
             os.replace(tmp, c.abspath)
-            self.workspace.packets[c.packet_id] = parse_file(c.abspath, pid=c.packet_id)
+            self.workspace.packets[c.packet_id] = parse_file(
+                c.abspath, pid=c.packet_id, fast=self.workspace.fast, strict=self.workspace.strict
+            )
             report.written.append(c.packet_id)
 
         return report

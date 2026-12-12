@@ -6,7 +6,7 @@ from typing import Optional
 
 import typer
 
-from fmql.cli._run import resolve_workspace
+from fmql.cli._run import fast_option, resolve_workspace, strict_option
 from fmql.describe import describe, format_json, format_text
 from fmql.errors import FmqlError
 from fmql.workspace import Workspace
@@ -25,10 +25,12 @@ def describe_cmd(
         DescribeFormat.text, "--format", "-f", help="Output format: text | json."
     ),
     top_n: int = typer.Option(5, "--top", help="Max distinct values to show per field."),
+    fast: bool = fast_option(),
+    strict: bool = strict_option(),
 ) -> None:
     try:
         ws_root = resolve_workspace(workspace)
-        ws = Workspace(ws_root)
+        ws = Workspace(ws_root, fast=fast, strict=strict)
     except (FmqlError, FileNotFoundError) as e:
         typer.echo(f"error: {e}", err=True)
         raise typer.Exit(code=2)

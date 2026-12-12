@@ -3,17 +3,25 @@
 from __future__ import annotations
 
 import math
+import re
 import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from ruamel.yaml.comments import CommentedMap, CommentedSeq, TaggedScalar
+from ruamel.yaml.comments import CommentedKeySeq, CommentedMap, CommentedSeq, TaggedScalar
 
 from fmql.packet import _to_plain, same_value
 from fmql.parser import parse, parse_file
-from fmql.yaml_io import LIBYAML, dump_fast, load_fast, load_round_trip
+from fmql.yaml_io import (
+    LIBYAML,
+    InvalidScalar,
+    dump_fast,
+    load_fast,
+    load_round_trip,
+    plain,
+)
 
 if LIBYAML:
     from fmql import yaml_libyaml
@@ -28,6 +36,23 @@ def _key_order(value):
     if isinstance(value, list):
         return [_key_order(v) for v in value]
     return None
+
+
+def _types(value) -> set[type]:
+    """Every type in ``value``, its containers and keys included."""
+    found = {type(value)}
+    if isinstance(value, dict):
+        for k, v in value.items():
+            found |= _types(k) | _types(v)
+    elif isinstance(value, list):
+        for v in value:
+            found |= _types(v)
+    return found
+
+
+PLAIN_TYPES = {dict, list, str, int, float, bool, type(None), date, datetime, bytes}
+# Round-trip values with no plain form: the fast path keeps them as they are.
+NO_PLAIN_FORM = {TaggedScalar, CommentedKeySeq}
 
 
 def assert_same_values(fast, round_trip) -> None:
@@ -84,9 +109,8 @@ DEFERRED_CASES = {
 }
 
 
-# Scalars the resolver takes for numbers or dates that are not: the round-trip
-# loader raises on them, and the fast path leaves them to it.
-MALFORMED_SCALARS = ["a: -_", "a: 0x_", "a: ._", "a: 2024-13-45", "a: 2024-02-30 10:00:00"]
+# Plain scalars shaped like numbers or dates that are not valid ones.
+INVALID_SCALARS = ["-_", "0x_", "._", "2024-13-45", "2024-02-30 10:00:00"]
 
 
 @pytest.mark.parametrize("text", FAST_PATH_CASES.values(), ids=FAST_PATH_CASES.keys())
@@ -101,9 +125,18 @@ def test_libyaml_reads_these_itself(text: str) -> None:
 
 
 @pytest.mark.parametrize("text", DEFERRED_CASES.values(), ids=DEFERRED_CASES.keys())
-def test_unsupported_text_reads_as_round_trip_reads_it(text: str) -> None:
+def test_unsupported_text_reads_as_round_trip_reads_it_into_plain_values(text: str) -> None:
     fast, round_trip = load_fast(text), load_round_trip(text)
     assert repr(_to_plain(fast)) == repr(_to_plain(round_trip))
+    assert _types(fast) <= PLAIN_TYPES | NO_PLAIN_FORM
+
+
+@pytest.mark.parametrize("text", FAST_PATH_CASES.values(), ids=FAST_PATH_CASES.keys())
+def test_plain_round_trip_values_are_what_the_fast_path_reads(text: str) -> None:
+    made_plain, fast = plain(load_round_trip(text)), load_fast(text)
+    assert_same_values(made_plain, fast)
+    assert _types(made_plain) == _types(fast)
+    assert _types(made_plain) <= PLAIN_TYPES
 
 
 @needs_libyaml
@@ -113,19 +146,36 @@ def test_libyaml_leaves_unsupported_text_to_round_trip(text: str) -> None:
         yaml_libyaml.load(text)
 
 
-@pytest.mark.parametrize("text", MALFORMED_SCALARS)
-def test_malformed_scalar_raises_what_round_trip_raises(text: str) -> None:
-    with pytest.raises(Exception) as rt_error:
-        load_round_trip(text)
-    with pytest.raises(type(rt_error.value)):
-        load_fast(text)
+@pytest.mark.parametrize("value", INVALID_SCALARS)
+def test_invalid_number_or_date_reads_as_its_text_on_both_paths(value: str) -> None:
+    text = f"a: {value}\nb: 1"
+    fast_invalid: list[str] = []
+    round_trip_invalid: list[str] = []
+    fast = load_fast(text, invalid=fast_invalid)
+    round_trip = load_round_trip(text, invalid=round_trip_invalid)
+    assert fast == round_trip == {"a": value, "b": 1}
+    assert_same_values(fast, round_trip)
+    assert fast_invalid == round_trip_invalid == [value]
+
+
+@pytest.mark.parametrize("value", INVALID_SCALARS)
+def test_strict_makes_invalid_number_or_date_an_error_on_both_paths(value: str) -> None:
+    for load in (load_fast, load_round_trip):
+        with pytest.raises(InvalidScalar, match=re.escape(f"{value!r} is not a valid")):
+            load(f"a: {value}", strict=True)
 
 
 @needs_libyaml
-@pytest.mark.parametrize("text", MALFORMED_SCALARS)
-def test_libyaml_leaves_malformed_scalars_to_round_trip(text: str) -> None:
-    with pytest.raises(yaml_libyaml.Unsupported):
-        yaml_libyaml.load(text)
+@pytest.mark.parametrize("value", INVALID_SCALARS)
+def test_libyaml_reads_invalid_numbers_and_dates_itself(value: str) -> None:
+    found: list[str] = []
+    assert yaml_libyaml.load(f"a: {value}", found) == {"a": value}
+    assert found == [value]
+
+
+def test_explicitly_tagged_invalid_number_is_an_error_even_without_strict() -> None:
+    with pytest.raises(InvalidScalar, match="'abc' is not a valid"):
+        load_fast("a: !!int abc")
 
 
 @needs_libyaml
@@ -138,7 +188,7 @@ def test_fault_in_fast_reader_surfaces(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(RuntimeError, match="fault"):
         load_fast("a: true")
     with pytest.raises(RuntimeError, match="fault"):
-        parse("---\na: true\n---\n", abspath=Path("note.md"))
+        parse("---\na: true\n---\n", abspath=Path("note.md"), fast=True)
 
 
 @needs_libyaml
@@ -183,9 +233,7 @@ def test_nan_reads_as_nan() -> None:
     ids=lambda p: p.relative_to(FIXTURES).as_posix(),
 )
 def test_fixture_files_read_the_same_on_both_paths(path: Path) -> None:
-    packet = parse_file(path)
-    round_trip = load_round_trip(packet.raw_frontmatter) or {}
-    assert_same_values(packet.frontmatter, round_trip)
+    assert_same_values(parse_file(path, fast=True).frontmatter, parse_file(path).frontmatter)
 
 
 # --- fast dump -----------------------------------------------------------------
@@ -226,6 +274,11 @@ def test_fast_dump_hands_unwritable_values_to_round_trip() -> None:
     assert text == "a: !custom v\n"
 
 
+def test_fast_dump_keeps_no_formatting_when_handing_values_to_round_trip() -> None:
+    data = load_round_trip("# top\na: 'x'  # keep\nb: [1, 2]\nc: !custom v\n")
+    assert dump_fast(data) == "a: x\nb:\n  - 1\n  - 2\nc: !custom v\n"
+
+
 # --- PyYAML without libyaml -----------------------------------------------------
 
 NO_LIBYAML_SCRIPT = """
@@ -241,13 +294,15 @@ from fmql.parser import parse, parse_file
 assert not yaml_io.LIBYAML
 assert "fmql.yaml_libyaml" not in sys.modules
 packet = parse_file(Path(sys.argv[1]))
-print(type(packet.frontmatter).__name__, packet.as_plain())
-packet.frontmatter["n"] = 24
-print(packet.serialize() + packet.serialize(fast=True), end="")
+fast = parse_file(Path(sys.argv[1]), fast=True)
+print(type(packet.frontmatter).__name__, type(fast.frontmatter).__name__, fast.frontmatter)
+for p in (packet, fast):
+    p.frontmatter["n"] = 24
+print(packet.serialize() + packet.serialize(fast=True) + fast.serialize(), end="")
 """
 
 
-def test_without_libyaml_everything_takes_the_round_trip_path(tmp_path: Path) -> None:
+def test_without_libyaml_fast_calls_take_the_round_trip_path(tmp_path: Path) -> None:
     note = tmp_path / "note.md"
     note.write_text("---\ntitle: 'Hi'  # keep\nn: 0023\ntags: [a, b]\n---\nbody\n")
     result = subprocess.run(
@@ -256,7 +311,11 @@ def test_without_libyaml_everything_takes_the_round_trip_path(tmp_path: Path) ->
         text=True,
         check=True,
     )
-    written = "---\ntitle: 'Hi'  # keep\nn: 24\ntags: [a, b]\n---\nbody\n"
+    kept = "---\ntitle: 'Hi'  # keep\nn: 24\ntags: [a, b]\n---\nbody\n"
+    plain_yaml = "---\ntitle: Hi\nn: 24\ntags:\n  - a\n  - b\n---\nbody\n"
     assert result.stdout == (
-        "CommentedMap {'title': 'Hi', 'n': 23, 'tags': ['a', 'b']}\n" + written + written
+        "CommentedMap dict {'title': 'Hi', 'n': 23, 'tags': ['a', 'b']}\n"
+        + kept
+        + plain_yaml
+        + plain_yaml
     )

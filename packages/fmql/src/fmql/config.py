@@ -19,15 +19,16 @@ DEFAULT_DIRECTORY_LINK_INDEXES: tuple[str, ...] = (
 )
 
 
-def load_workspace_config(root: Path) -> dict:
+def load_workspace_config(root: Path, *, fast: bool = False, strict: bool = False) -> dict:
     """Return the ``fmql:`` block from ``<root>/WORKSPACE.md``.
 
     Returns ``{}`` if the file is absent, has no frontmatter, or has no ``fmql`` key.
+    ``fast`` and ``strict`` are as for :func:`~fmql.parser.parse`.
     """
     path = root / WORKSPACE_FILE
     if not path.is_file():
         return {}
-    packet = parse_file(path, pid=WORKSPACE_FILE)
+    packet = parse_file(path, pid=WORKSPACE_FILE, fast=fast, strict=strict)
     cfg = packet.as_plain().get(FMQL_KEY)
     return dict(cfg) if isinstance(cfg, dict) else {}
 

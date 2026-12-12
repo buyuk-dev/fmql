@@ -16,8 +16,20 @@ def fast_option() -> Any:
         False,
         "--fast",
         help=(
-            "Write frontmatter on the fast path: much quicker, same values, but "
-            "comments, quoting, one-line lists and key layout are not kept."
+            "Read and write frontmatter on the fast path: much quicker, same values, "
+            "but a write does not keep comments, quoting, one-line lists or layout."
+        ),
+    )
+
+
+def strict_option() -> Any:
+    return typer.Option(
+        False,
+        "--strict",
+        help=(
+            "Treat a value shaped like a number or date that is not a valid one "
+            "(such as 2024-13-45) as an error: a scan skips its file. "
+            "Default: read it as text, with a warning."
         ),
     )
 

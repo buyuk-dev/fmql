@@ -86,7 +86,7 @@ you have the contents in memory rather than on disk.
 - **Cypher query language** — `MATCH ... [WHERE ...] [SET|REMOVE ...] [RETURN ...] [ORDER BY ...] [LIMIT N]`, with virtual properties (`t.path`, `t.filename`, `t.slug`), list comprehensions, `+=`, unary `NOT`, and built-in functions (`resolve`, `field`).
 - **Python kwargs API** — Django-style `field__op=value` with a full operator registry. Builds `Predicate` nodes directly; doesn't go through the Cypher grammar.
 - **Bulk edits via Cypher** — `fmql update 'MATCH … [WHERE …] [SET …] [REMOVE …]'`. Every edit previews a unified diff and prompts before writing.
-- **Format-preserving YAML** — round-trip via `ruamel.yaml`; edits preserve comments, key order, and quoting of untouched fields.
+- **Format-preserving YAML** — round-trip via `ruamel.yaml`; edits preserve comments, key order, and quoting of untouched fields. `--fast` reads and writes plain values on libyaml instead, several times quicker (see [Fast reads and writes](#fast-reads-and-writes)).
 - **Traversal** — `follow()` resolves reference fields (paths, UUIDs, slugs) forward or reverse, bounded or transitive.
 - **Aggregation** — `group_by(...).aggregate(Count, Sum, Avg, Min, Max)`.
 - **Describe** — workspace introspection: observed fields, types, distinct-value samples.
@@ -142,7 +142,8 @@ Common flags:
 - `--limit N` — on `query`: cap output rows. With an in-query `LIMIT`, the more restrictive cap wins.
 - `--diagnose` — on `query`: emit stderr `warning:` lines for reference values the active resolver could not match. Off by default; costs one extra workspace scan per relationship field. Enable globally for a workspace via `fmql.diagnose: true` in `WORKSPACE.md`. `subgraph` emits the same warnings unconditionally (no flag — edge traversal is its whole purpose).
 - `--dry-run`, `--yes` — preview or auto-confirm on `query` / `update` when the query has a `SET` or `REMOVE`.
-- `--fast` — on `query` / `update` (with `SET` or `REMOVE`) and `deserialize`: write frontmatter on the fast path. Much quicker and the values are the same, but comments, quoting, one-line lists and indentation are not kept (see [Fast writes](#fast-writes)).
+- `--fast` — on every command that reads or writes files (`query`, `update`, `describe`, `subgraph`, `search`, `index`, `serialize`, `deserialize`): read and write frontmatter on the fast path. Much quicker and the values are the same, but a write does not keep comments, quoting, one-line lists or indentation (see [Fast reads and writes](#fast-reads-and-writes)).
+- `--strict` — on every command that reads files (`query`, `update`, `describe`, `subgraph`, `search`, `index`, `serialize`, `deserialize`): a value shaped like a number or date that is not a valid one is an error, so a scan skips its file (see [Invalid numbers and dates](#invalid-numbers-and-dates)).
 
 Run `fmql <command> --help` for the full flag list on any command.
 
@@ -306,7 +307,7 @@ When the first positional argument evaluates to a list, the call is broadcast el
 
 Compose `field` and `resolve` for the common id-to-field migrations: `field(resolve(t.depends_on, "id"), "slug")` reads each `depends_on` value, looks up the packet whose `id` matches, and returns that packet's `slug` field.
 
-Both `fmql query` (when `SET`/`REMOVE` is present) and `fmql update` accept `--dry-run` (preview the diff without writing) and `--yes` (skip the confirm prompt). Both also accept `--fast` (see [Fast writes](#fast-writes)).
+Both `fmql query` (when `SET`/`REMOVE` is present) and `fmql update` accept `--dry-run` (preview the diff without writing) and `--yes` (skip the confirm prompt). Both also accept `--fast` (see [Fast reads and writes](#fast-reads-and-writes)).
 
 #### Cypher subset — divergences from Neo4j
 
@@ -629,23 +630,41 @@ plan.apply(confirm=False)   # write
 
 **Formatting.** fmql re-emits edited YAML with 2-space mapping indent and 4-space sequence offset (ruamel defaults with explicit offset). Files that don't conform can still be parsed; only edited files are re-emitted, and untouched keys round-trip byte-for-byte.
 
-### Fast writes
+### Fast reads and writes
 
-Reads always take the fast path: frontmatter is parsed with PyYAML on libyaml's C parser, into plain Python values. A write keeps formatting by default: the edit goes through ruamel.yaml's round-trip writer, as above, and list items keep their own comments when items around them are removed, inserted or moved. Pass `--fast` (CLI) or `fast=True` (Python) to write on the fast path instead. It is several times quicker on large workspaces, and the values are the same, but the frontmatter is re-emitted plainly: comments are dropped, quoting is only what the values need, lists are in block style, and indentation is PyYAML's.
+Reading and writing both take `fast`, off by default.
+
+- **Without `fast`** a read gives ruamel.yaml's round-trip objects, and a write keeps the formatting they hold, as described above.
+- **With `fast`** (`--fast` on the CLI, `fast=True` in Python) frontmatter is read with PyYAML on libyaml's C parser into plain Python values (`dict`, `list`, `str`, `int`, ...), and written with its C emitter. It is several times quicker on large workspaces and the values are the same, but a fast read keeps no formatting and a fast write keeps none either: comments are dropped, quoting is only what the values need, lists are in block style, and indentation is PyYAML's.
+
+Nothing matches plain values back to a file's original formatting. A file read with `fast=True` and written without it is written by the round-trip writer as plain YAML, with the same loss of comments and quoting; to keep a file's formatting, read and write it without `fast`. On the CLI one `--fast` flag sets both.
 
 ```bash
 fmql update 'MATCH (t) SET t.reviewed = true' -w ./project --yes --fast
 ```
 
 ```python
+ws = Workspace("./project", fast=True)   # plain values
 plan = Query(ws).where(status="active").set(status="reviewed")
-print(plan.dry_run(fast=True))       # the diff a fast write makes
+print(plan.dry_run(fast=True))           # the diff a fast write makes
 plan.apply(confirm=False, fast=True)
 ```
 
-Every `EditPlan` method that renders or writes takes `fast` (`compile`, `preview`, `preview_diff`, `dry_run`, `summary`, `has_changes`, `apply`), as do `fmql.serialize` / `Packet.serialize` and `deserialize`. A fast edit that leaves a file's values unchanged leaves the file untouched.
+Reads that take `fast`: `Workspace`, `parse`, `parse_file`, `from_yaml` and `deserialize_to_markdown`. Writes that take it: every `EditPlan` method that renders or writes (`compile`, `preview`, `preview_diff`, `dry_run`, `summary`, `has_changes`, `apply`), `fmql.serialize` / `Packet.serialize` and `deserialize_to_markdown`. After `apply`, written files are read again the way their workspace reads. A fast write that leaves a file's values unchanged leaves the file untouched.
 
-Both paths read YAML 1.2 exactly as ruamel.yaml does: `yes`/`on` stay strings, `0023` is the integer 23, `1e3` is a float. Frontmatter libyaml cannot read the same way (explicit `!tags`, `<<` merge keys, duplicate keys, input libyaml rejects) is read by ruamel.yaml instead, so its values never differ. If PyYAML was built without libyaml, every read and write takes the round-trip path.
+Both paths read YAML 1.2 exactly as ruamel.yaml does: `yes`/`on` stay strings, `0023` is the integer 23, `1e3` is a float. Frontmatter libyaml cannot read the same way (explicit `!tags`, `<<` merge keys, duplicate keys, input libyaml rejects) is read by ruamel.yaml and then made plain, so its values never differ; a value with an explicit tag (`!custom v`) has no plain form and stays a ruamel object. If PyYAML was built without libyaml, `fast` reads and writes take that same ruamel.yaml route, still giving and writing plain values.
+
+### Invalid numbers and dates
+
+A plain value shaped like a number or date that is not a valid one, such as `2024-13-45` or `2024-02-30 10:00:00`, is read as the text it was written as, with a warning naming the file and the value:
+
+```
+UserWarning: notes/a.md: '2024-13-45' is not a valid number or date; read as text
+```
+
+The file is not skipped. Read and written without `fast`, the value is left exactly as written. Read or written with `fast`, it is plain text and gets quotes (`'2024-13-45'`), which read back as the same text.
+
+With `--strict` (CLI) or `strict=True` (Python: `Workspace`, `parse`, `parse_file`, `from_yaml`, `deserialize_to_markdown`) such a value is an error instead: a workspace scan skips the file with a warning saying why, and a single-document command fails. A value tagged explicitly but not valid (`!!int abc`) is always an error.
 
 ## Document JSON / YAML I/O
 
@@ -668,7 +687,7 @@ fmql serialize notes/today.md --format json
 cat doc.json | fmql deserialize --format json > notes/today.md
 ```
 
-`deserialize --fast` writes the header on the fast path (see [Fast writes](#fast-writes)).
+`deserialize --fast` reads and writes the header on the fast path, and `serialize --fast` reads the file on it (see [Fast reads and writes](#fast-reads-and-writes)).
 
 `header` semantics on `deserialize`:
 

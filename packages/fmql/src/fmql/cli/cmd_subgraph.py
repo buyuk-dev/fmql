@@ -7,7 +7,7 @@ from typing import List, Optional
 
 import typer
 
-from fmql.cli._run import parse_depth, resolve_workspace
+from fmql.cli._run import fast_option, parse_depth, resolve_workspace, strict_option
 from fmql.diagnostics import emit_resolver_warnings
 from fmql.errors import FmqlError
 from fmql.query import Query
@@ -56,10 +56,12 @@ def subgraph_cmd(
         "--format",
         help="Output format: raw (default) | cytoscape.",
     ),
+    fast: bool = fast_option(),
+    strict: bool = strict_option(),
 ) -> None:
     try:
         ws_root = resolve_workspace(workspace)
-        ws = Workspace(ws_root)
+        ws = Workspace(ws_root, fast=fast, strict=strict)
         seeds = Query(ws).cypher(query).ids()
         d = parse_depth(depth)
         r = resolver_by_name(resolver) if resolver else None

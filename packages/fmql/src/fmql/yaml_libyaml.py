@@ -4,7 +4,9 @@ Imported only when PyYAML was built with libyaml (see :mod:`fmql.yaml_io`).
 
 :func:`load` reads YAML exactly as the round-trip loader does: YAML 1.2 plain
 scalar rules, taken from ruamel's own resolver table, and ruamel's own
-timestamp construction. For text it cannot read the same way it raises
+timestamp construction. A plain scalar shaped like a number or date that is
+not a valid one (``2024-13-45``) is read as its text, as the round-trip
+loader reads it. For text it cannot read the same way it raises
 :class:`Unsupported` and does nothing else: any other exception is a fault
 and propagates. Likewise :func:`dump` raises :class:`Unsupported` for values
 it cannot write.
@@ -63,6 +65,10 @@ class _Constructor(SafeConstructor):
 
     yaml_constructors: dict = {}
 
+    def __init__(self) -> None:
+        super().__init__()
+        self.invalid: list[str] = []
+
     def construct_mapping(self, node: Any, deep: bool = False) -> dict:
         mapping: dict = {}
         for key_node, value_node in node.value:
@@ -83,8 +89,8 @@ class _Constructor(SafeConstructor):
         sign, text = _split_sign(self.construct_scalar(node).replace("_", ""))
         base = {"0b": 2, "0o": 8, "0x": 16}.get(text[:2])
         digits = text[2:] if base else text
-        if not digits:  # "-_", "0x_": the round-trip loader has its own error
-            raise Unsupported("int without digits")
+        if not digits:  # "-_", "0x_"
+            return self.construct_invalid(node)
         return sign * int(digits, base or 10)
 
     def construct_yaml_float(self, node: Any) -> float:
@@ -94,7 +100,7 @@ class _Constructor(SafeConstructor):
         if text == ".inf":
             return sign * float("inf")
         if not any(ch.isdigit() for ch in text):  # "._"
-            raise Unsupported("float without digits")
+            return self.construct_invalid(node)
         return sign * float(text)
 
     def construct_yaml_timestamp(self, node: Any) -> Any:
@@ -103,8 +109,13 @@ class _Constructor(SafeConstructor):
             raise Unsupported("not a timestamp")
         try:
             return create_timestamp(**match.groupdict())
-        except ValueError as e:  # no such date: the round-trip loader raises it
-            raise Unsupported("invalid date") from e
+        except ValueError:  # no such date: 2024-13-45
+            return self.construct_invalid(node)
+
+    def construct_invalid(self, node: Any) -> str:
+        """A number or date that is not a valid one: its text, noted."""
+        self.invalid.append(node.value)
+        return node.value
 
     def construct_unsupported(self, node: Any) -> Any:
         raise Unsupported(f"tag {node.tag}")
@@ -124,13 +135,20 @@ class _Loader(CParser, _Constructor, _Yaml12Resolver):
         _Yaml12Resolver.__init__(self)
 
 
-def load(text: str) -> Any:
-    """Load YAML into plain values, or raise :class:`Unsupported`."""
+def load(text: str, invalid: list[str] | None = None) -> Any:
+    """Load YAML into plain values, or raise :class:`Unsupported`.
+
+    Values shaped like a number or date that are not valid ones are read as
+    text and appended to ``invalid``.
+    """
     if _EXPLICIT_TAG.search(text):
         raise Unsupported("explicit tag")
     loader = _Loader(text)
     try:
-        return loader.get_single_data()
+        data = loader.get_single_data()
+        if invalid is not None:
+            invalid.extend(loader.invalid)
+        return data
     except YAMLError as e:  # libyaml rejects the text: the round-trip loader decides
         raise Unsupported(str(e)) from e
     finally:

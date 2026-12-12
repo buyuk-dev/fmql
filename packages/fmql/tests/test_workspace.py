@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
 
+from fmql.errors import ParseError
 from fmql.workspace import Workspace
 
 
@@ -42,13 +44,37 @@ def test_bad_yaml_skipped_with_warning(tmp_path: Path):
     assert "bad.md" not in ws.packets
 
 
-@pytest.mark.parametrize("value", ["2024-13-45", "2024-02-30 10:00:00", "-_", "._"])
-def test_impossible_number_or_date_skipped_with_warning(tmp_path: Path, value: str):
+def _write_invalid_value(tmp_path: Path) -> None:
     (tmp_path / "good.md").write_text("---\nx: 1\n---\n", encoding="utf-8")
-    (tmp_path / "bad.md").write_text(f"---\nx: {value}\n---\n", encoding="utf-8")
-    with pytest.warns(UserWarning, match="skipped bad.md"):
+    (tmp_path / "bad.md").write_text("---\nx: 2024-13-45\n---\n", encoding="utf-8")
+
+
+def test_invalid_number_or_date_read_as_text_with_warning(tmp_path: Path):
+    _write_invalid_value(tmp_path)
+    message = "bad.md: '2024-13-45' is not a valid number or date; read as text"
+    with pytest.warns(UserWarning, match=re.escape(message)):
         ws = Workspace(tmp_path)
+    assert sorted(ws.packets) == ["bad.md", "good.md"]
+    assert ws.packets["bad.md"].frontmatter == {"x": "2024-13-45"}
+
+
+def test_strict_scan_skips_file_with_invalid_number_or_date(tmp_path: Path):
+    _write_invalid_value(tmp_path)
+    message = "skipped bad.md: '2024-13-45' is not a valid number or date (strict mode)"
+    with pytest.warns(UserWarning, match=re.escape(message)):
+        ws = Workspace(tmp_path, strict=True)
     assert list(ws.packets) == ["good.md"]
+    with pytest.warns(UserWarning, match=re.escape(message)):
+        ws.rescan()
+    assert list(ws.packets) == ["good.md"]
+
+
+def test_strict_applies_to_workspace_config(tmp_path: Path):
+    (tmp_path / "WORKSPACE.md").write_text("---\nfmql: {}\nx: 0x_\n---\n", encoding="utf-8")
+    with pytest.warns(UserWarning, match="WORKSPACE.md: '0x_'"):
+        Workspace(tmp_path)
+    with pytest.raises(ParseError, match="strict mode"):
+        Workspace(tmp_path, strict=True)
 
 
 def test_no_frontmatter_file_still_indexed(make_workspace):

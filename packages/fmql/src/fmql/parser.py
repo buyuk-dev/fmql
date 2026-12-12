@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import warnings
 from pathlib import Path
 from typing import Any, Optional
 
@@ -10,8 +11,13 @@ from ruamel.yaml.error import YAMLError
 from fmql.errors import ParseError
 from fmql.packet import Packet
 from fmql.types import PacketId
-from fmql.yaml_io import dump_fast, dump_round_trip, load_fast, load_round_trip
-from fmql.yaml_sync import sync
+from fmql.yaml_io import (
+    InvalidScalar,
+    dump_fast,
+    dump_round_trip,
+    load_fast,
+    load_round_trip,
+)
 
 BOM = "\ufeff"
 FENCE = "---"
@@ -25,18 +31,31 @@ def _detect_eol(text: str) -> str:
     return "\n"
 
 
-def _load_yaml(text: str, *, fast: bool) -> dict[str, Any]:
+def _load_yaml(text: str, *, fast: bool, strict: bool, invalid: list[str]) -> dict[str, Any]:
+    empty: dict[str, Any] = {} if fast else CommentedMap()
     if not text.strip():
-        return {} if fast else CommentedMap()
+        return empty
+    load = load_fast if fast else load_round_trip
     try:
-        data = load_fast(text) if fast else load_round_trip(text)
+        data = load(text, strict=strict, invalid=invalid)
+    except InvalidScalar as e:
+        raise ParseError(str(e)) from e
     except YAMLError as e:
         raise ParseError(f"invalid YAML frontmatter: {e}") from e
     if data is None:
-        return {} if fast else CommentedMap()
+        return empty
     if not isinstance(data, dict):
         raise ParseError(f"frontmatter must be a YAML mapping, got {type(data).__name__}")
     return data
+
+
+def warn_read_as_text(source: str, values: list[str]) -> None:
+    """Warn about each value shaped like a number or date that is not a valid
+    one, read as text from ``source``."""
+    for value in values:
+        warnings.warn(
+            f"{source}: {value!r} is not a valid number or date; read as text", stacklevel=3
+        )
 
 
 def _fence_pattern(eol: str) -> re.Pattern[str]:
@@ -48,15 +67,21 @@ def _fence_pattern(eol: str) -> re.Pattern[str]:
     )
 
 
-def parse(text: str, *, abspath: Path, pid: Optional[PacketId] = None) -> Packet:
+def parse(
+    text: str,
+    *,
+    abspath: Path,
+    pid: Optional[PacketId] = None,
+    fast: bool = False,
+    strict: bool = False,
+) -> Packet:
     """Parse a frontmatter+markdown string into a :class:`Packet`.
 
     Splits a leading YAML frontmatter block (delimited by ``---`` fences) from
-    the markdown body. The frontmatter is read on the fast path into plain
-    Python values. The returned packet also keeps the frontmatter's source
-    text, so it round-trips losslessly via :func:`serialize_packet`: BOM
-    prefix, line-ending style (``\\n`` vs ``\\r\\n``), fence delimiters, EOF
-    newline, and YAML comments / quoting / key order on untouched fields.
+    the markdown body. The returned packet preserves enough state to round-trip
+    losslessly via :func:`serialize_packet`: BOM prefix, line-ending style
+    (``\\n`` vs ``\\r\\n``), fence delimiters, EOF newline, and YAML quoting /
+    key order on untouched fields.
 
     Args:
         text: Raw file contents.
@@ -64,6 +89,14 @@ def parse(text: str, *, abspath: Path, pid: Optional[PacketId] = None) -> Packet
             returned :class:`Packet` and used as the default packet id.
         pid: Stable identifier for the packet. Defaults to ``abspath.as_posix()``
             when omitted.
+        fast: Read the frontmatter on the fast path (libyaml): much quicker,
+            into plain Python values, with no formatting kept. Default
+            ``False`` reads it into round-trip objects that keep comments,
+            quoting and layout.
+        strict: A value shaped like a number or date that is not a valid one
+            (``2024-13-45``) is read as the text it was written as, with a
+            warning naming the packet and the value. ``strict=True`` makes it
+            a :class:`ParseError` instead.
 
     Raises:
         ParseError: When the frontmatter is not valid YAML or is not a mapping.
@@ -87,10 +120,13 @@ def parse(text: str, *, abspath: Path, pid: Optional[PacketId] = None) -> Packet
         body = text[m.end() :]
         has_fm = True
 
-    frontmatter = _load_yaml(fm_text, fast=True) if has_fm else {}
+    packet_id = pid if pid is not None else abspath.as_posix()
+    invalid: list[str] = []
+    frontmatter = _load_yaml(fm_text if has_fm else "", fast=fast, strict=strict, invalid=invalid)
+    warn_read_as_text(packet_id, invalid)
 
     return Packet(
-        id=pid if pid is not None else abspath.as_posix(),
+        id=packet_id,
         abspath=abspath,
         frontmatter=frontmatter,
         body=body,
@@ -99,11 +135,12 @@ def parse(text: str, *, abspath: Path, pid: Optional[PacketId] = None) -> Packet
         eol=eol,
         newline_at_eof=newline_at_eof,
         has_frontmatter=has_fm,
-        raw_frontmatter=fm_text,
     )
 
 
-def parse_file(path: Path, *, pid: Optional[PacketId] = None) -> Packet:
+def parse_file(
+    path: Path, *, pid: Optional[PacketId] = None, fast: bool = False, strict: bool = False
+) -> Packet:
     """Read a file from disk and parse it into a :class:`Packet`.
 
     Convenience wrapper around :func:`parse` that opens ``path`` in text mode
@@ -117,6 +154,8 @@ def parse_file(path: Path, *, pid: Optional[PacketId] = None) -> Packet:
             when omitted, which is suitable for standalone parser use; pass an
             explicit workspace-relative id when loading inside a
             :class:`~fmql.workspace.Workspace`.
+        fast: As for :func:`parse`.
+        strict: As for :func:`parse`.
 
     Raises:
         ParseError: When the frontmatter is not valid YAML or is not a mapping.
@@ -124,26 +163,7 @@ def parse_file(path: Path, *, pid: Optional[PacketId] = None) -> Packet:
     """
     with open(path, "r", encoding="utf-8", newline="") as f:
         text = f.read()
-    return parse(text, abspath=path, pid=pid)
-
-
-def round_trip_frontmatter(packet: Packet, values: Optional[dict[str, Any]] = None) -> CommentedMap:
-    """A fresh round-trip map holding ``values`` (default: the packet's
-    frontmatter) in the packet's source formatting: comments, quoting and
-    layout survive wherever the values did not change.
-
-    Edits that keep formatting start from this map.
-    """
-    source = _load_yaml(packet.raw_frontmatter, fast=False)
-    return sync(source, packet.frontmatter if values is None else values)
-
-
-def _dump_frontmatter(packet: Packet, fm: dict[str, Any], *, fast: bool) -> str:
-    if fast:
-        return dump_fast(fm)
-    if not isinstance(fm, CommentedMap):
-        fm = round_trip_frontmatter(packet, fm)
-    return dump_round_trip(fm)
+    return parse(text, abspath=path, pid=pid, fast=fast, strict=strict)
 
 
 def serialize_packet(
@@ -157,9 +177,9 @@ def serialize_packet(
     """Serialize a :class:`Packet` back to a string.
 
     Round-trips byte-exactly when ``packet`` is unmodified: BOM prefix, line
-    endings, fence delimiters, EOF newline, and YAML comments / quoting / key
-    order on untouched fields are all preserved. Re-exported at the top level
-    as :func:`fmql.serialize`.
+    endings, fence delimiters, EOF newline, and YAML quoting / key order on
+    untouched fields are all preserved. Re-exported at the top level as
+    :func:`fmql.serialize`.
 
     Args:
         packet: The packet to serialize.
@@ -173,8 +193,10 @@ def serialize_packet(
             the source had one or when the (effective) frontmatter is
             non-empty; ``True`` always emits; ``False`` never emits.
         fast: Write the frontmatter on the fast path (libyaml): much quicker,
-            same values, but the source's comments, quoting and layout are
-            not kept. Default ``False`` keeps them.
+            same values, but no comments, quoting or layout are kept. Default
+            ``False`` writes it with the round-trip writer, which keeps the
+            formatting that the frontmatter's round-trip objects hold; plain
+            values (as read with ``fast=True``) are written as plain YAML.
     """
     fm = packet.frontmatter if frontmatter is None else frontmatter
     b = packet.body if body is None else body
@@ -191,7 +213,7 @@ def serialize_packet(
         if len(fm) == 0:
             yaml_text = ""
         else:
-            yaml_text = _dump_frontmatter(packet, fm, fast=fast)
+            yaml_text = dump_fast(fm) if fast else dump_round_trip(fm)
             if eol != "\n":
                 yaml_text = yaml_text.replace("\n", eol)
         body_out = b

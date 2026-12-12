@@ -22,8 +22,6 @@ class Packet:
     eol: str
     newline_at_eof: bool
     has_frontmatter: bool
-    # Source text of the frontmatter block, so writes can keep its formatting.
-    raw_frontmatter: str = ""
 
     def as_plain(self) -> dict[str, Any]:
         return _to_plain(self.frontmatter)

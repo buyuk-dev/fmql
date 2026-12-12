@@ -11,7 +11,14 @@ from typing import Optional
 import typer
 
 from fmql.cli._paths import STDIN_PATHS_MARKER, read_packet_ids_from_stdin
-from fmql.cli._run import cli_guard, fast_option, parse_depth, resolve_workspace, run_plan
+from fmql.cli._run import (
+    cli_guard,
+    fast_option,
+    parse_depth,
+    resolve_workspace,
+    run_plan,
+    strict_option,
+)
 from fmql.cypher import compile_cypher_ast, parse_cypher
 from fmql.cypher.ast import ReturnVar
 from fmql.diagnostics import maybe_emit_warnings
@@ -97,6 +104,7 @@ def query_cmd(
     ),
     yes: bool = typer.Option(False, "--yes", help="With SET/REMOVE: skip the confirmation prompt."),
     fast: bool = fast_option(),
+    strict: bool = strict_option(),
     limit: Optional[int] = typer.Option(
         None,
         "--limit",
@@ -106,7 +114,7 @@ def query_cmd(
 ) -> int:
     default_r = resolver_by_name(resolver) if resolver else None
     ws_root = resolve_workspace(workspace)
-    ws = Workspace(ws_root, default_resolver=default_r)
+    ws = Workspace(ws_root, default_resolver=default_r, fast=fast, strict=strict)
 
     if query == STDIN_PATHS_MARKER:
         return _run_stdin_query(

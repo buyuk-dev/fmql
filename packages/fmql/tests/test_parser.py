@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -62,10 +63,41 @@ def test_invalid_yaml_raises():
         parse(text, pid="x.md", abspath=_fake_path())
 
 
-@pytest.mark.parametrize("value", ["2024-13-45", "2024-02-30 10:00:00", "-_", "0x_", "._"])
-def test_impossible_number_or_date_raises(value: str):
-    with pytest.raises(ParseError, match="impossible number or date"):
-        parse(f"---\nx: {value}\n---\n", pid="x.md", abspath=_fake_path())
+INVALID_VALUES = ["2024-13-45", "2024-02-30 10:00:00", "-_", "0x_", "._"]
+
+
+@pytest.mark.parametrize("fast", [False, True], ids=["read", "fast read"])
+@pytest.mark.parametrize("value", INVALID_VALUES)
+def test_invalid_number_or_date_read_as_text_with_warning(value: str, fast: bool):
+    message = f"x.md: {value!r} is not a valid number or date; read as text"
+    with pytest.warns(UserWarning, match=re.escape(message)):
+        text = f"---\nx: {value}\ny: 1\n---\n"
+        packet = parse(text, pid="x.md", abspath=_fake_path(), fast=fast)
+    assert packet.frontmatter == {"x": value, "y": 1}
+    assert isinstance(packet.frontmatter["x"], str)
+
+
+@pytest.mark.parametrize("fast", [False, True], ids=["read", "fast read"])
+@pytest.mark.parametrize("value", INVALID_VALUES)
+def test_strict_makes_invalid_number_or_date_a_parse_error(value: str, fast: bool):
+    message = f"{value!r} is not a valid number or date (strict mode)"
+    with pytest.raises(ParseError, match=re.escape(message)):
+        text = f"---\nx: {value}\n---\n"
+        parse(text, pid="x.md", abspath=_fake_path(), fast=fast, strict=True)
+
+
+def test_parse_file_takes_strict(tmp_path: Path):
+    path = tmp_path / "x.md"
+    path.write_text("---\nx: 2024-13-45\n---\n", encoding="utf-8")
+    with pytest.warns(UserWarning, match="read as text"):
+        assert parse_file(path).frontmatter["x"] == "2024-13-45"
+    with pytest.raises(ParseError, match="strict mode"):
+        parse_file(path, strict=True)
+
+
+def test_explicitly_tagged_invalid_number_is_a_parse_error_even_without_strict():
+    with pytest.raises(ParseError, match="'abc' is not a valid"):
+        parse("---\nx: !!int abc\n---\n", pid="x.md", abspath=_fake_path())
 
 
 def test_parse_file_round_trip(tmp_path: Path):

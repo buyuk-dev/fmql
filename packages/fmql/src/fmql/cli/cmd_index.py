@@ -11,7 +11,7 @@ from typing import Optional
 import typer
 
 from fmql.cli._coerce import coerce_value
-from fmql.cli._run import resolve_workspace
+from fmql.cli._run import fast_option, resolve_workspace, strict_option
 from fmql.errors import FmqlError
 from fmql.packet import Packet
 from fmql.query import Query
@@ -104,6 +104,8 @@ def index_cmd(
     fmt: StatsFormat = typer.Option(
         StatsFormat.text, "--format", "-f", help="Stats output format."
     ),
+    fast: bool = fast_option(),
+    strict: bool = strict_option(),
 ) -> None:
     """Build an index for WORKSPACE using BACKEND."""
     try:
@@ -120,7 +122,7 @@ def index_cmd(
             opts.setdefault("force", True)
 
         ws_root = resolve_workspace(workspace)
-        ws = Workspace(ws_root)
+        ws = Workspace(ws_root, fast=fast, strict=strict)
         if filter_query is not None:
             pids = set(Query(ws).cypher(filter_query).ids())
             packets: list[Packet] = [ws.packets[pid] for pid in sorted(pids)]
@@ -217,6 +219,8 @@ def search_cmd(
     option: Optional[list[str]] = typer.Option(
         None, "--option", help="Backend-specific option (KEY=VALUE). Repeatable."
     ),
+    fast: bool = fast_option(),
+    strict: bool = strict_option(),
 ) -> None:
     """Search a workspace or index using BACKEND."""
     try:
@@ -225,7 +229,7 @@ def search_cmd(
         if is_indexed(be):
             location = index_location
             if location is None and workspace is not None:
-                ws = Workspace(resolve_workspace(workspace))
+                ws = Workspace(resolve_workspace(workspace), fast=fast, strict=strict)
                 location = be.default_location(ws)
             if location is None:
                 raise BackendKindError(
@@ -234,7 +238,7 @@ def search_cmd(
                 )
             hits = be.query(query, location, k=k, options=opts)
         else:
-            ws = Workspace(resolve_workspace(workspace))
+            ws = Workspace(resolve_workspace(workspace), fast=fast, strict=strict)
             hits = be.query(query, ws, k=k, options=opts)
         _emit_hits(hits, fmt)
     except BackendNotFoundError as e:

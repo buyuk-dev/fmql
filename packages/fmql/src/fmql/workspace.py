@@ -29,14 +29,30 @@ class Workspace:
         resolvers: dict[str, Resolver] | None = None,
         default_resolver: Optional[Resolver] = None,
         directory_link_indexes: Optional[Iterable[str]] = None,
+        fast: bool = False,
+        strict: bool = False,
     ) -> None:
+        """Scan ``root`` for packets.
+
+        By default frontmatter is read into round-trip objects, which keep the
+        formatting that writes without ``fast`` preserve. With ``fast=True``
+        it is read on the fast path, into plain Python values: much quicker,
+        but a write keeps no formatting.
+
+        A value shaped like a number or date that is not a valid one
+        (``2024-13-45``) is read as the text it was written as, with a
+        warning. With ``strict=True`` the scan skips the file instead, with a
+        warning saying why.
+        """
         self.root = Path(root).resolve()
         if not self.root.is_dir():
             raise FileNotFoundError(f"workspace root does not exist: {self.root}")
         self.glob: tuple[str, ...] = tuple(glob)
         self.packets: dict[PacketId, Packet] = {}
+        self.fast = fast
+        self.strict = strict
 
-        file_cfg = load_workspace_config(self.root)
+        file_cfg = load_workspace_config(self.root, fast=fast, strict=strict)
         file_resolvers, file_default = build_resolvers_from_config(file_cfg)
         self.resolvers: dict[str, Resolver] = {**file_resolvers, **(resolvers or {})}
         if default_resolver is None:
@@ -66,7 +82,7 @@ class Workspace:
                 seen.add(p)
                 pid = p.resolve().relative_to(self.root).as_posix()
                 try:
-                    packet = parse_file(p, pid=pid)
+                    packet = parse_file(p, pid=pid, fast=self.fast, strict=self.strict)
                 except ParseError as e:
                     warnings.warn(f"skipped {pid}: {e}", stacklevel=2)
                     continue

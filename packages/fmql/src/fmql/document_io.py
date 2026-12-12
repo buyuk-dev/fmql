@@ -25,9 +25,9 @@ from ruamel.yaml.scalarstring import LiteralScalarString
 
 from fmql.errors import FmqlError, ParseError
 from fmql.packet import Packet
-from fmql.parser import serialize_packet
+from fmql.parser import serialize_packet, warn_read_as_text
 from fmql.serialization import json_default
-from fmql.yaml_io import dump_round_trip, load_fast, load_round_trip
+from fmql.yaml_io import InvalidScalar, dump_round_trip, load_fast, load_round_trip
 
 _DEFAULT_ABSPATH = Path("<deserialized>")
 
@@ -59,10 +59,11 @@ def to_yaml(packet: Packet) -> str:
     return dump_round_trip(obj)
 
 
-def from_obj(obj: Any, *, abspath: Optional[Path] = None) -> Packet:
+def from_obj(obj: Any, *, abspath: Optional[Path] = None, fast: bool = False) -> Packet:
     """Synthesize a :class:`Packet` from a ``{header, body}`` mapping. ``header``
     absent / ``null`` round-trips as no fence pair; ``{}`` round-trips as an
-    empty fence pair."""
+    empty fence pair. With ``fast`` the header stays plain values, as a fast
+    read gives them."""
     if not isinstance(obj, dict):
         raise FmqlError(f"expected mapping with 'header' and 'body', got {type(obj).__name__}")
     unknown = set(obj) - {"header", "body"}
@@ -78,10 +79,10 @@ def from_obj(obj: Any, *, abspath: Optional[Path] = None) -> Packet:
     if not isinstance(body, str):
         raise FmqlError(f"'body' must be a string, got {type(body).__name__}")
 
-    fm = CommentedMap()
+    fm: dict[str, Any] = {} if fast else CommentedMap()
     if isinstance(header, dict):
         for k, v in header.items():
-            fm[str(k)] = _to_commented(v)
+            fm[str(k)] = v if fast else _to_commented(v)
 
     path = abspath if abspath is not None else _DEFAULT_ABSPATH
     return Packet(
@@ -105,26 +106,36 @@ def from_json(text: str, *, abspath: Optional[Path] = None) -> Packet:
     return from_obj(obj, abspath=abspath)
 
 
-def from_yaml(text: str, *, abspath: Optional[Path] = None, fast: bool = False) -> Packet:
+def from_yaml(
+    text: str, *, abspath: Optional[Path] = None, fast: bool = False, strict: bool = False
+) -> Packet:
     """Build a packet from YAML ``{header, body}`` text. ``fast`` reads it on
-    the fast path, so the header's formatting is not kept."""
+    the fast path, into plain values, so the header's formatting is not kept.
+    ``strict`` is as for :func:`~fmql.parser.parse`."""
     load = load_fast if fast else load_round_trip
+    invalid: list[str] = []
     try:
-        obj = load(text) if text.strip() else {}
+        obj = load(text, strict=strict, invalid=invalid) if text.strip() else {}
+    except InvalidScalar as e:
+        raise ParseError(str(e)) from e
     except YAMLError as e:
         raise ParseError(f"invalid YAML: {e}") from e
+    warn_read_as_text((abspath or _DEFAULT_ABSPATH).as_posix(), invalid)
     if obj is None:
         obj = {}
-    return from_obj(obj, abspath=abspath)
+    return from_obj(obj, abspath=abspath, fast=fast)
 
 
-def deserialize_to_markdown(text: str, *, fmt: SerializeFormat, fast: bool = False) -> str:
-    """Rebuild a frontmatter document. ``fast`` writes it on the fast path:
-    same values, but a YAML header's comments and quoting are not kept."""
+def deserialize_to_markdown(
+    text: str, *, fmt: SerializeFormat, fast: bool = False, strict: bool = False
+) -> str:
+    """Rebuild a frontmatter document. ``fast`` reads and writes it on the fast
+    path: same values, but a YAML header's comments and quoting are not kept.
+    ``strict`` applies to a YAML document, as for :func:`~fmql.parser.parse`."""
     if fmt is SerializeFormat.json:
         packet = from_json(text)
     elif fmt is SerializeFormat.yaml:
-        packet = from_yaml(text, fast=fast)
+        packet = from_yaml(text, fast=fast, strict=strict)
     else:
         raise FmqlError(f"unknown format: {fmt!r}")
     return serialize_packet(packet, fast=fast)
