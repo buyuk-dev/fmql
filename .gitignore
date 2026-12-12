@@ -13,3 +13,7 @@ build/
 .mypy_cache/
 .ruff_cache/
 uv.lock
+
+# Local command output (logs, graph exports)
+*.log
+*.cyjs
