@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0017'
 title: 'Fix the fmql changelog entries that were wrong when written'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-15
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, docs]
 batch: core-docs
