@@ -63,6 +63,30 @@ def test_invalid_yaml_raises():
         parse(text, pid="x.md", abspath=_fake_path())
 
 
+NOT_A_MAPPING = [
+    pytest.param("- a\n- b\n", False, "CommentedSeq", id="list, read"),
+    pytest.param("- a\n- b\n", True, "list", id="list, fast read"),
+    pytest.param("just text\n", False, "str", id="string, read"),
+    pytest.param("just text\n", True, "str", id="string, fast read"),
+]
+
+
+@pytest.mark.parametrize("frontmatter, fast, got", NOT_A_MAPPING)
+def test_frontmatter_that_is_not_a_mapping_raises(frontmatter: str, fast: bool, got: str):
+    message = f"frontmatter must be a YAML mapping, got {got}"
+    with pytest.raises(ParseError, match=f"^{re.escape(message)}$"):
+        parse(f"---\n{frontmatter}---\nbody\n", pid="x.md", abspath=_fake_path(), fast=fast)
+
+
+@pytest.mark.parametrize("fast", [False, True], ids=["read", "fast read"])
+def test_parse_file_refuses_string_frontmatter(tmp_path: Path, fast: bool):
+    path = tmp_path / "x.md"
+    path.write_text("---\njust text\n---\nbody\n", encoding="utf-8")
+    message = "frontmatter must be a YAML mapping, got str"
+    with pytest.raises(ParseError, match=f"^{re.escape(message)}$"):
+        parse_file(path, fast=fast)
+
+
 INVALID_VALUES = ["2024-13-45", "2024-02-30 10:00:00", "-_", "0x_", "._"]
 
 

@@ -72,6 +72,16 @@ def test_serialize_invalid_yaml_frontmatter(tmp_path: Path):
     assert result.exit_code == 2
 
 
+def test_serialize_frontmatter_that_is_not_a_mapping(tmp_path: Path):
+    f = tmp_path / "bad.md"
+    f.write_text("---\n- a\n- b\n---\nbody\n", encoding="utf-8")
+    runner = CliRunner()
+    result = runner.invoke(app, ["serialize", str(f)])
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert result.stderr == "error: frontmatter must be a YAML mapping, got CommentedSeq\n"
+
+
 def test_serialize_with_workspace_normalizes_absolute_inside(tmp_path: Path):
     src = "---\ntitle: Inside\n---\nbody\n"
     f = tmp_path / "tasks" / "today.md"

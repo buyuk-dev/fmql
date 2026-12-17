@@ -44,6 +44,21 @@ def test_bad_yaml_skipped_with_warning(tmp_path: Path):
     assert "bad.md" not in ws.packets
 
 
+@pytest.mark.parametrize(
+    "fast, got", [(False, "CommentedSeq"), (True, "list")], ids=["read", "fast read"]
+)
+def test_frontmatter_that_is_not_a_mapping_skipped_with_warning(
+    tmp_path: Path, fast: bool, got: str
+):
+    (tmp_path / "good.md").write_text("---\nx: 1\n---\n", encoding="utf-8")
+    (tmp_path / "bad.md").write_text("---\n- a\n- b\n---\n", encoding="utf-8")
+    message = f"skipped bad.md: frontmatter must be a YAML mapping, got {got}"
+    with pytest.warns(UserWarning, match=f"^{re.escape(message)}$"):
+        ws = Workspace(tmp_path, fast=fast)
+    assert list(ws.packets) == ["good.md"]
+    assert ws.packets["good.md"].frontmatter == {"x": 1}
+
+
 def _write_invalid_value(tmp_path: Path) -> None:
     (tmp_path / "good.md").write_text("---\nx: 1\n---\n", encoding="utf-8")
     (tmp_path / "bad.md").write_text("---\nx: 2024-13-45\n---\n", encoding="utf-8")
