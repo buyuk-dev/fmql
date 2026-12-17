@@ -54,10 +54,12 @@ precedence:
 
 Standard LiteLLM provider env vars (`OPENAI_API_KEY`, `VOYAGE_API_KEY`,
 `OLLAMA_API_BASE`, …) are read by LiteLLM directly from the process
-environment. A dotenv file passed via `--option env=path/to/.env` also
-publishes its non-`FMQL_*` keys into `os.environ` (without overriding
-values already exported by the shell), so the same file can carry both
-`FMQL_*` settings and provider credentials.
+environment. A dotenv file passed via `--option env=path/to/.env` also puts
+every key it holds into `os.environ`, `FMQL_*` keys included, so the same
+file can carry both `FMQL_*` settings and provider credentials. A key already
+set in the environment keeps its value there: the file does not override it.
+(The `FMQL_*` settings `fmql-semantic` reads still take the dotenv value, as
+the precedence above says.)
 
 ### `--option` keys
 
@@ -74,7 +76,7 @@ export FMQL_EMBEDDING_MODEL=openai/text-embedding-3-small
 export OPENAI_API_KEY=...
 
 # Build once:
-fmql index ./my-notes --backend semantic
+fmql index -w ./my-notes --backend semantic
 
 # Query:
 fmql search "quarterly planning" --backend semantic --workspace ./my-notes -k 10

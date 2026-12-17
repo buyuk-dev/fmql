@@ -4,161 +4,168 @@ Hybrid retrieval plugin for fmql: dense (embeddings) + sparse (BM25), fused with
 
 ## Dependencies
 
+The package file (`packages/fmql-semantic/pyproject.toml`) declares:
+
 - `fmql>=0.2` (plugin protocol)
-- `litellm` (embeddings and reranking)
-- `sqlite-vec` (dense vector storage; BM25 via SQLite's built-in FTS5)
+- `litellm>=1.40` (embeddings and reranking)
+- `apsw>=3.42` (all SQLite access; the backend never imports Python's `sqlite3`. apsw ships its own SQLite with extension loading enabled)
+- `sqlite-vec>=0.1.6` (dense vector storage; BM25 via SQLite's built-in FTS5)
+
+Optional extra `progress`: `tqdm>=4`, for the build's progress bar (`pip install 'fmql-semantic[progress]'`).
 
 ## Configuration
 
-All options configurable via environment variables, dotenv file (`--env PATH`), or CLI flags. Precedence: flags > dotenv > process env > defaults.
+Settings come from environment variables, a dotenv file (`--option env=PATH`), or `--option KEY=VALUE`. Precedence: `--option` > dotenv > process env > defaults. `fmql index`'s `--field` and `--force` set the `fields` and `force` options only when `--option` does not.
+
+A dotenv file also puts every key it holds into the process environment, without overriding a key already set there, so it can carry provider credentials too.
 
 ### Env vars
 
-| Variable | Required | Default | Purpose |
-|---|---|---|---|
-| `FMQL_EMBEDDING_MODEL` | yes | — | LiteLLM embedding model string. |
-| `FMQL_EMBEDDING_API_BASE` | no | provider default | Override API base URL. |
-| `FMQL_EMBEDDING_API_KEY` | no | provider default | Override API key. |
-| `FMQL_EMBEDDING_BATCH_SIZE` | no | 100 | Packets per embedding call. |
-| `FMQL_EMBEDDING_CONCURRENCY` | no | 4 | Max concurrent embedding requests. |
-| `FMQL_EMBEDDING_MAX_TOKENS` | no | 8000 | Per-packet truncation before embedding. |
-| `FMQL_RERANKER_MODEL` | no | unset | LiteLLM rerank model. Setting this enables reranking by default. |
-| `FMQL_RERANKER_TOP_N` | no | 50 | Candidates sent to reranker. |
+| Variable | `--option` key | Required | Default | Purpose |
+|---|---|---|---|---|
+| `FMQL_EMBEDDING_MODEL` | `model` | yes | — | LiteLLM embedding model string. A query with `sparse_only=true` needs none. |
+| `FMQL_EMBEDDING_API_BASE` | `api_base` | no | provider default | Override API base URL (also used for reranking). |
+| `FMQL_EMBEDDING_API_KEY` | `api_key` | no | provider default | Override API key (also used for reranking). |
+| `FMQL_EMBEDDING_BATCH_SIZE` | `batch_size` | no | 100 | Packets per embedding call. |
+| `FMQL_EMBEDDING_CONCURRENCY` | `concurrency` | no | 4 | Max concurrent embedding requests. |
+| `FMQL_EMBEDDING_MAX_TOKENS` | `max_tokens` | no | 8000 | Per-packet truncation before embedding. |
+| `FMQL_RERANKER_MODEL` | `reranker_model` | no | unset | LiteLLM rerank model. Setting this turns reranking on for hybrid queries. |
+| `FMQL_RERANKER_TOP_N` | `reranker_top_n` | no | 50 | Rerank candidate count: fused candidates sent to the reranker. |
 
 Standard LiteLLM provider env vars (`OPENAI_API_KEY`, `VOYAGE_API_KEY`, `OLLAMA_API_BASE`, etc.) are read by LiteLLM directly.
 
 ## CLI surface
 
-### `fmql index WORKSPACE` (semantic backend)
+The backend adds no flags of its own: it takes the options `fmql index` and `fmql search` already have, and reads its settings from `--option` keys. An unknown key is an error.
+
+### `fmql index` (semantic backend)
 
 ```
---backend semantic
+--backend semantic        Required.
+-w, --workspace PATH      Workspace to index. Default: current directory.
 --out LOCATION            Default: <workspace>/.fmql/semantic.db
---force                   Rebuild from scratch.
+--force                   Rebuild from scratch (same as --option force=true).
 --filter QUERY            Restrict indexing to packets matching this filter.
---fields FIELD[,FIELD...] Fields to index. Default: title/summary/name + body.
-
---model MODEL
---api-base URL
---api-key KEY
---batch-size INT
---concurrency INT
---max-tokens INT
-
---env PATH                Load env vars from dotenv file.
---format {text,json}      Stats output format.
---option KEY=VALUE        Escape hatch for uncommon options.
+--field FIELD             Field to index; repeat for more (same as --option fields=a,b).
+                          Default: title, summary, name.
+-f, --format {text,json}  Stats output format. Default: text.
+--option KEY=VALUE        Backend settings; repeatable.
 ```
+
+Build `--option` keys: `env`, `model`, `api_base`, `api_key`, `batch_size`, `concurrency`, `max_tokens`, `fields`, `force`.
 
 ### `fmql search QUERY`
 
 ```
 --backend semantic
---workspace PATH
---index LOCATION
+-w, --workspace PATH      Default: current directory.
+--index LOCATION          Default: <workspace>/.fmql/semantic.db
 -k INT                    Max results. Default: 10.
-
---rerank                  Enable reranking. Default if reranker model is configured.
---no-rerank               Disable reranking for this query.
---dense-only              Skip BM25 and fusion.
---sparse-only             Skip embeddings and fusion.
-
---model MODEL
---reranker-model MODEL
---api-base URL
---api-key KEY
-
---env PATH
---format {paths,json,rows}
---option KEY=VALUE
+-f, --format {paths,json,rows}  Default: paths.
+--option KEY=VALUE        Backend settings; repeatable.
 ```
+
+Query `--option` keys: `env`, `model`, `api_base`, `api_key`, `reranker_model`, `reranker_top_n`, `rerank_required`, `no_rerank`, `dense_only`, `sparse_only`, `fetch_k`.
+
+There is no option to force reranking on: it runs whenever a reranker model is configured, the query is hybrid and `no_rerank` is not set.
 
 ## Indexing
 
 For each packet, index the same text into both dense and sparse stores:
 
 ```
-<first present frontmatter field from --fields list>
+<first present frontmatter field from the fields list>
 
 <body>
 ```
 
 Frontmatter field values themselves are not indexed — they're already queryable via fmql's structured layer.
 
-Text exceeding `max_tokens` is truncated from the end with a single warning per build.
+Text longer than `max_tokens * 4` characters (a rough stand-in for counting tokens) is cut to that length, with a single warning per build.
 
 ### Build requirements
 
-- Incremental: skip packets whose content hash is unchanged since last build.
-- Packets removed from the workspace are removed from the index.
-- Partial builds (crash mid-run) leave a valid, queryable index; re-running picks up where it left off.
-- Progress bar on TTY, suppressed otherwise.
-- Final write is atomic (write to temp file, rename on success).
+- Incremental: skip packets whose content hash (over the fields list and the indexed text) is unchanged since last build.
+- Packets removed from the workspace, or outside `--filter`, are removed from the index.
+- A build writes the index in place (no temp file, no rename), in SQLite WAL mode, and commits after each embedding batch.
+- An interrupted build keeps the batches it has committed: the index stays queryable, and re-running skips those packets and embeds the rest.
+- The progress bar needs the `progress` extra (`tqdm`) and a terminal (stderr is a TTY); without either, there is none.
 
 ### Model pinning
 
-An index is pinned to the embedding model that built it. Building against an existing index with a different model refuses unless `--force` is passed. Error message names both models and the rebuild command.
+An index is pinned to the embedding model that built it. Building against an existing index with a different model refuses unless `--force` (or `--option force=true`) is passed, which drops every table and rebuilds. The error names both models and suggests `--force`. Queries check the pin too, except with `sparse_only=true`.
 
 ## Querying
 
 Default mode: hybrid.
 
-1. **Dense retrieval**: embed the query, cosine search in `sqlite-vec`, return top `fetch_k`.
-2. **Sparse retrieval**: tokenise the query, BM25 search in FTS5, return top `fetch_k`.
-3. **RRF fusion**: combine the two ranked lists, `k_rrf = 60`.
-4. **Rerank (optional)**: if reranker is configured, send top `rerank_top_n` fused candidates through LiteLLM rerank, re-sort by rerank score.
+1. **Dense retrieval**: embed the query, nearest-neighbour search in `sqlite-vec` by L2 distance (its default metric, not cosine), return top `fetch_k`.
+2. **Sparse retrieval**: split the query into words, quote each and join them with `OR`, BM25 search in FTS5, return top `fetch_k`. A query with no words returns nothing.
+3. **RRF fusion**: combine the two ranked lists, `k_rrf = 60`; each list adds `1 / (60 + rank)` for a 1-based rank.
+4. **Rerank (optional)**: if `reranker_model` is set and `no_rerank` is not, send the top `reranker_top_n` fused candidates through LiteLLM rerank, re-sort by rerank score. Only those candidates are returned.
 5. Truncate to `k`, return.
 
-Defaults: `fetch_k = max(k * 4, 50)` per retriever, `rerank_top_n = 50`.
+Defaults: `fetch_k = max(k * 4, 50)` per retriever (override with `--option fetch_k=N`), `reranker_top_n = 50` (`FMQL_RERANKER_TOP_N`).
 
 ### Mode overrides
 
-- `--dense-only`: skip sparse retrieval and fusion.
-- `--sparse-only`: skip dense retrieval, fusion, and any embedding API call.
-- `--no-rerank`: skip reranking even if globally configured.
+- `--option dense_only=true`: skip sparse retrieval, fusion and reranking.
+- `--option sparse_only=true`: skip dense retrieval, fusion, reranking, and any embedding API call.
+- `--option no_rerank=true`: skip reranking even if a reranker model is configured.
+
+`dense_only` and `sparse_only` together are an error.
 
 ### Score semantics
 
-Returned `SearchHit.score` is whichever ranker produced the final order: reranker score if rerank ran, RRF score otherwise, cosine similarity if dense-only, BM25 score if sparse-only. Scale differs across modes; use for ranking, not thresholding.
+Returned `SearchHit.score` is whichever ranker produced the final order:
+
+- reranked: the reranker's relevance score;
+- hybrid without rerank: the summed RRF score;
+- dense-only: the negated L2 distance (closer is higher), not cosine similarity;
+- sparse-only: the negated BM25 score (FTS5's `bm25()` is lower-is-better, so negating it makes higher better).
+
+Scale differs across modes; use for ranking, not thresholding.
 
 ### Reranker fallback
 
-If reranking is enabled but the provider call fails, log a warning and return RRF-sorted results. `--option rerank_required=true` changes this to hard fail.
+If reranking is enabled but the provider call fails, log a warning and return RRF-sorted results. `--option rerank_required=true` changes this to hard fail with `BackendUnavailableError`.
 
 ## Index format
 
-Single SQLite file. Contains:
+Single SQLite file. Contains four tables:
 
-- `meta` table: backend version, fmql version, built_at, embedding model, embedding dimensions, indexed fields, format_version.
-- `packets` table: packet id, content hash, indexed_at.
-- `vectors`: sqlite-vec virtual table, `float[<dimensions>]`.
-- `packet_vectors`: packet_id ↔ rowid mapping.
-- `packets_fts`: FTS5 virtual table, tokenizer `unicode61 remove_diacritics 2`, same rowids as `vectors`.
+- `meta`: key/value pairs — `format_version`, `backend_version`, `fmql_version`, `built_at`, `embedding_model`, `embedding_dim`, `fields`.
+- `packets`: `id` (integer primary key), `packet_id`, `content_hash`, `indexed_at`.
+- `vectors`: sqlite-vec `vec0` virtual table, `embedding float[<dimensions>]`.
+- `packets_fts`: FTS5 virtual table over the indexed text, tokenizer `unicode61 remove_diacritics 2`.
+
+A row of `packets` shares its id with its rows in `vectors` and `packets_fts`: their rowid is `packets.id`, so no mapping table is needed.
 
 `format_version = 1` at first release. Mismatched format version raises `IndexVersionError` with rebuild instructions.
 
 ## Error handling
 
-- Missing `FMQL_EMBEDDING_MODEL` and no `--model`: clear error listing example model strings and the LiteLLM docs URL.
-- Provider errors: re-raised as `BackendUnavailableError` with provider error type in the message. Full trace only with `FMQL_DEBUG=1`.
+- Missing embedding model (`FMQL_EMBEDDING_MODEL` set neither in the environment nor in the dotenv file, and no `--option model=`): the error names `FMQL_EMBEDDING_MODEL`, `--option env=path/to/.env` and `--option model=<litellm-model>`. On a build it also links the LiteLLM docs (https://docs.litellm.ai/docs/embedding/supported_embedding). For a query it also suggests `--option sparse_only=true`, which needs no model.
+- Provider errors: re-raised as `BackendUnavailableError` with provider error type in the message. The CLI prints `error: <message>` and exits with code 2; full trace only with `FMQL_DEBUG=1`.
 - Model mismatch on existing index: error names both models, suggests `--force`.
-- Missing `--env` file: hard error.
+- Missing `--option env=` file: hard error.
 
 ## Testing
 
-- Fake embedding provider and fake reranker registered as LiteLLM custom providers for all integration tests. No real API calls in CI.
+- The tests replace LiteLLM's embedding and rerank calls (`litellm.aembedding`, `litellm.arerank`) with fakes, in an autouse fixture (`tests/conftest.py`, `tests/fakes/`). No real API calls.
 - Conformance suite from `fmql.search.conformance` passes.
 - RRF correctness: fixed inputs produce hand-computed outputs.
-- Mode correctness: `--dense-only`, `--sparse-only`, hybrid, hybrid+rerank each produce expected behaviour.
+- Mode correctness: `dense_only`, `sparse_only`, hybrid, hybrid+rerank and `no_rerank` each produce expected behaviour.
 - Fallback correctness: reranker failure soft-falls-back to RRF; `rerank_required=true` hard-fails.
-- Live smoke tests gated behind `FMQL_LIVE_TESTS=1`, not in CI.
-- Coverage target: ≥90%.
+- There are no live smoke tests: every test runs offline.
+- CI measures coverage for this package but requires none (its threshold is 0).
 
 ## Packaging
 
 - Name: `fmql-semantic`.
 - Python: 3.11+.
-- Pure Python; no platform-specific wheels.
+- Pure Python; no platform-specific wheels of its own (`apsw` and `sqlite-vec` ship theirs).
+- Optional extra: `progress` (`tqdm`).
 - Entry point: `fmql.search_index` → `semantic = "fmql_semantic:SemanticBackend"`.
 
 
