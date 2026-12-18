@@ -86,6 +86,8 @@ def test_search_to_update_pipe_runs(tmp_path: Path, monkeypatch):
     for i, body in enumerate(["migration strategy", "db migration", "lunch", "taxes"] * 2):
         (notes / f"n{i}.md").write_text(f"---\ntype: note\n---\n{body} {i}\n", encoding="utf-8")
     runner = CliRunner()
+    if "stdin" not in runner.invoke(app, ["update", "--help"]).output:
+        pytest.skip("this fmql has no `fmql update ... -`, which came after 0.3.0")
 
     index = runner.invoke(app, _fmql_args(_command_line(r"^fmql index --backend semantic -w \S+$")))
     assert index.exit_code == 0, index.output

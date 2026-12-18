@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Requires `fmql` 0.3.0 or later (was 0.2 or later). The plugin was only tried on fmql 0.3.0 and later, so older versions were declared but never tested. It no longer needs anything added to fmql after the 0.3.0 release (it defines its own `ConfigError`). A plugin install with an older `fmql` now upgrades it.
+
 ## [0.1.3] - 2026-05-18
 
 ### Changed

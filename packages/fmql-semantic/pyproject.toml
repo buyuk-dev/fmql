@@ -20,7 +20,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "fmql>=0.2",
+    "fmql>=0.3.0",
     "litellm>=1.40",
     "apsw>=3.42",
     "sqlite-vec>=0.1.6",

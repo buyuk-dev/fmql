@@ -6,7 +6,7 @@ Hybrid retrieval plugin for fmql: dense (embeddings) + sparse (BM25), fused with
 
 The package file (`packages/fmql-semantic/pyproject.toml`) declares:
 
-- `fmql>=0.2` (plugin protocol)
+- `fmql>=0.3.0`
 - `litellm>=1.40` (embeddings and reranking)
 - `apsw>=3.42` (all SQLite access; the backend never imports Python's `sqlite3`. apsw ships its own SQLite with extension loading enabled)
 - `sqlite-vec>=0.1.6` (dense vector storage; BM25 via SQLite's built-in FTS5)
