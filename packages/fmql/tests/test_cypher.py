@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from fmql.cypher import compile_cypher
@@ -138,6 +140,87 @@ def test_multi_pattern_match_unsupported():
 def test_unquoted_string_value_raises():
     with pytest.raises(CypherError):
         parse_cypher("MATCH (a)-[:f]->(b) WHERE a.status = bananas RETURN a")
+
+
+@pytest.mark.parametrize(
+    "txt, name",
+    [
+        ("MATCH p = allShortestPaths((a)-[:f*]->(b)) RETURN p", "allShortestPaths"),
+        ("MATCH (a) RETURN a UNION MATCH (b) RETURN b", "UNION"),
+        ("CALL db.labels() YIELD label RETURN label", "CALL"),
+        ("MATCH (a) RETURN min(a.x)", "min("),
+        ("MATCH (a) RETURN max(a.x)", "max("),
+        ("MATCH (a) RETURN collect(a)", "collect("),
+    ],
+)
+def test_unsupported_construct_refused_by_name(txt, name):
+    with pytest.raises(CypherUnsupported, match=re.escape(name)):
+        parse_cypher(txt)
+
+
+# ---------- unsupported constructs inside quoted text ----------
+
+
+def test_exec_string_holding_keyword(make_workspace):
+    ws = make_workspace(
+        {
+            "one.md": {"title": "CALL me"},
+            "two.md": {"title": "CALL me"},
+            "other.md": {"title": "CALL me later"},
+        }
+    )
+    res = compile_cypher('MATCH (n) WHERE n.title = "CALL me" RETURN n', ws)
+    assert {row[0] for row in res.rows} == {"one.md", "two.md"}
+
+
+@pytest.mark.parametrize(
+    "txt",
+    [
+        'MATCH (n) WHERE n.title = "go WITH it" RETURN n',
+        'MATCH (n) WHERE n.title = "UNION jack" RETURN n',
+        'MATCH (n) WHERE n.title = "min(3)" RETURN n',
+        'MATCH (n) RETURN n, "WITH UNION min("',
+        'MATCH (n) SET n.note = "CALL me" RETURN n',
+        'MATCH (n) WHERE n.title = "say \\"WITH\\" twice" RETURN n',
+        'MATCH (n) WHERE n.title = "a, (b) <-[c]" RETURN n',
+        "MATCH (n) WHERE n.`UNION` = 1 RETURN n",
+    ],
+)
+def test_construct_inside_quoted_text_not_refused(txt):
+    assert parse_cypher(txt).pattern.nodes[0].var == "n"
+
+
+@pytest.mark.parametrize(
+    "txt, message",
+    [
+        (
+            'MATCH (n) WHERE n.title = "x" WITH n RETURN n',
+            "WITH is not supported in fmql cypher subset",
+        ),
+        (
+            'MATCH (n) WHERE n.title = "UNION" RETURN n UNION MATCH (m) RETURN m',
+            "UNION is not supported in fmql cypher subset",
+        ),
+        (
+            'MATCH (n) WHERE n.title = "x" RETURN min(n.priority)',
+            "aggregation function min() is not supported; only count() is",
+        ),
+        # An escaped quote does not end the string.
+        (
+            'MATCH (n) WHERE n.title = "a \\" b" WITH n RETURN n',
+            "WITH is not supported in fmql cypher subset",
+        ),
+        # A quote inside a backtick name does not open a string.
+        (
+            'MATCH (n) WHERE n.`a"b` = 1 WITH n RETURN "c"',
+            "WITH is not supported in fmql cypher subset",
+        ),
+    ],
+)
+def test_construct_outside_quoted_text_still_refused(txt, message):
+    with pytest.raises(CypherUnsupported) as exc:
+        parse_cypher(txt)
+    assert str(exc.value) == message
 
 
 # ---------- SET clause parsing ----------

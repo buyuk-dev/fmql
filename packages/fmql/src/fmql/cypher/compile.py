@@ -67,8 +67,19 @@ _UNSUPPORTED_KEYWORDS: tuple[tuple[str, str], ...] = (
 _AGG_FN_RE = re.compile(r"\b(sum|avg|min|max|collect)\s*\(", re.IGNORECASE)
 _REVERSE_REL_RE = re.compile(r"<\s*-\s*\[")
 
+# The grammar's quoted text: a "..." string (ESCAPED_STRING, one line, backslash
+# escapes) or a `...` field name (BACKTICK_IDENT). One pass, left to right, so a
+# quote inside a backtick name does not open a string, nor the reverse.
+_QUOTED_RE = re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]+`')
+
+
+def _blank_quoted(text: str) -> str:
+    """Empty every quoted string and backtick name, keeping only its quotes."""
+    return _QUOTED_RE.sub(lambda m: m.group(0)[0] * 2, text)
+
 
 def _check_unsupported(text: str) -> None:
+    text = _blank_quoted(text)
     for pattern, label in _UNSUPPORTED_KEYWORDS:
         if re.search(pattern, text):
             raise CypherUnsupported(f"{label} is not supported in fmql cypher subset")
