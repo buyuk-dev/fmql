@@ -44,11 +44,12 @@ Each release is independent. No forced cross-package version bumps.
 
 A release takes these steps, in this order (`<package>` is `fmql` or `fmql-semantic`):
 
-1. **Bump the version** in `packages/<package>/pyproject.toml`, on a branch.
-2. **Add the CHANGELOG entry**: a `## [<version>] - <date>` section at the top of `packages/<package>/CHANGELOG.md`.
-3. **Run `make release-check PKG=<package>`** and fix what it reports until it passes. In order, it checks that the CHANGELOG has an entry for the version, that the clone does not have the release's tag yet, and that `make lint` and `make test` pass. It then builds the package's sdist and wheel in a temporary folder outside the repository, checks that the wheel holds the package and the entry point that registers its search backend, and installs the wheel into a fresh virtual environment, with its dependencies from PyPI (for `fmql-semantic`, together with an `fmql` wheel built from the same clone, not `fmql` from PyPI). Last, it checks that the installed package's search backend loads and reports the version being released. It stops at the first failure and says what failed. It creates no tag and pushes or uploads nothing; when every check passes, it prints the commands for step 5.
-4. **Merge the branch to `main`.**
-5. **Create and push the tag** on `main`: `core-v<version>` for `fmql`, `semantic-v<version>` for `fmql-semantic`. For `fmql-semantic` 0.1.3:
+1. **Check the plugin's `fmql` floor** (plugins only; skip it for `fmql`). Does the plugin rely on `fmql` changes that are not on PyPI yet? If not, go on to step 2. If so, release `fmql` first, with these same steps; then raise the plugin's `fmql>=` requirement in `packages/<plugin>/pyproject.toml` to that `fmql` version, and only then release the plugin. `make release-check` installs the plugin with an `fmql` wheel built from the same clone, so it passes either way, but a user's `pip install` takes `fmql` from PyPI and gets the older version (ADR 0029, ADR 0034).
+2. **Bump the version** in `packages/<package>/pyproject.toml`, on a branch.
+3. **Add the CHANGELOG entry**: a `## [<version>] - <date>` section at the top of `packages/<package>/CHANGELOG.md`.
+4. **Run `make release-check PKG=<package>`** and fix what it reports until it passes. In order, it checks that the CHANGELOG has an entry for the version, that the clone does not have the release's tag yet, and that `make lint` and `make test` pass. It then builds the package's sdist and wheel in a temporary folder outside the repository, checks that the wheel holds the package and the entry point that registers its search backend, and installs the wheel into a fresh virtual environment, with its dependencies from PyPI (for `fmql-semantic`, together with an `fmql` wheel built from the same clone, not `fmql` from PyPI). Last, it checks that the installed package's search backend loads and reports the version being released. It stops at the first failure and says what failed. It creates no tag and pushes or uploads nothing; when every check passes, it prints the commands for step 6.
+5. **Merge the branch to `main`.**
+6. **Create and push the tag** on `main`: `core-v<version>` for `fmql`, `semantic-v<version>` for `fmql-semantic`. For `fmql-semantic` 0.1.3:
 
    ```
    git switch main
@@ -57,12 +58,10 @@ A release takes these steps, in this order (`<package>` is `fmql` or `fmql-seman
    git push origin semantic-v0.1.3
    ```
 
-6. **Watch the publish run** (`Publish core` or `Publish semantic`) in the repository's GitHub Actions until it succeeds.
-7. **Check the package's page on PyPI** (`https://pypi.org/project/<package>/`): it shows the new version, and `pip install <package>==<version>` installs it.
+7. **Watch the publish run** (`Publish core` or `Publish semantic`) in the repository's GitHub Actions until it succeeds.
+8. **Check the package's page on PyPI** (`https://pypi.org/project/<package>/`): it shows the new version, and `pip install <package>==<version>` installs it.
 
-A plugin release that relies on `fmql` changes not on PyPI yet needs an `fmql` release first. `make release-check` installs the plugin with an `fmql` wheel built from the same clone, so it passes either way, but a user's `pip install` takes `fmql` from PyPI and gets the older version. So release `fmql` first, with these same steps; then raise the plugin's `fmql>=` requirement in `packages/<plugin>/pyproject.toml` to that `fmql` version, and only then release the plugin (ADR 0029, ADR 0034).
-
-An agent may prepare a release on a branch: steps 1 to 3, up to a passing `make release-check`. A person does every step from the merge to `main` onward, steps 4 to 7: merging, tagging, watching the publish run and checking PyPI. The tag push uploads to PyPI, and PyPI never takes the same version twice, so that decision stays with a person.
+An agent may prepare a release on a branch: steps 1 to 4, up to a passing `make release-check`. A person does every step from the merge to `main` onward, steps 5 to 8: merging, tagging, watching the publish run and checking PyPI. The tag push uploads to PyPI, and PyPI never takes the same version twice, so that decision stays with a person.
 
 ## CI
 
