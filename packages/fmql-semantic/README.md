@@ -125,6 +125,20 @@ tables). Dimension mismatches are caught the same way.
 - **Ollama** (`ollama/nomic-embed-text`) — set `OLLAMA_API_BASE` or
   `--option api_base=http://localhost:11434`.
 
+## Testing
+
+The tests replace the provider calls with fakes, so `make test` and CI never
+call a provider. Opt-in live tests in `tests_live/` run the backend against a
+real embedding model. They need `FMQL_LIVE_TESTS=1` and `FMQL_EMBEDDING_MODEL`,
+from the environment or from a git-ignored `.env` in this package (copy
+`.env.example`), and skip, naming what is missing, without them. With a local
+Ollama model, from the repository root:
+
+```sh
+ollama pull nomic-embed-text
+FMQL_LIVE_TESTS=1 FMQL_EMBEDDING_MODEL=ollama/nomic-embed-text make test-live
+```
+
 ## Licensing
 
 MIT. See [LICENSE](LICENSE).

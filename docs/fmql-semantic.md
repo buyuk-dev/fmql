@@ -157,8 +157,28 @@ A row of `packets` shares its id with its rows in `vectors` and `packets_fts`: t
 - RRF correctness: fixed inputs produce hand-computed outputs.
 - Mode correctness: `dense_only`, `sparse_only`, hybrid, hybrid+rerank and `no_rerank` each produce expected behaviour.
 - Fallback correctness: reranker failure soft-falls-back to RRF; `rerank_required=true` hard-fails.
-- There are no live smoke tests: every test runs offline.
 - CI measures coverage for this package but requires none (its threshold is 0).
+
+### Live tests
+
+Opt-in tests in `packages/fmql-semantic/tests_live/` check the backend against a real embedding model, through the fmql CLI: `fmql index --backend semantic` on a small workspace of notes on clearly different topics exits with code 0 and stores a vector size above 0, and a hybrid search and a dense-only search for text close to one note both return that note first.
+
+- They sit outside the package's `testpaths` and outside `tests/`, so `make test` and CI never collect them, and the fakes never replace the model in them. See [ADR 0027](decisions/0027-live-semantic-tests-sit-outside-the-default-test-run.md).
+- Each runs only when `FMQL_LIVE_TESTS=1` is set and an embedding model is configured in `FMQL_EMBEDDING_MODEL`; otherwise it is skipped, and the skip reason names what is missing.
+- They read those settings, and the rest of the backend's (`FMQL_EMBEDDING_API_BASE`, `FMQL_EMBEDDING_API_KEY`, …), from the environment, then from `packages/fmql-semantic/.env`, which git ignores; a variable set in the environment wins. `packages/fmql-semantic/.env.example` lists them with empty values: copy it to `.env` and fill it in. Keys and provider URLs go only in `.env`, never in the repository.
+- The model they are run with is the local Ollama model `nomic-embed-text`, which needs no key and costs nothing. To set it up once, with Ollama running at its default address:
+
+  ```sh
+  ollama pull nomic-embed-text
+  ```
+
+- To run them, from the repository root:
+
+  ```sh
+  FMQL_LIVE_TESTS=1 FMQL_EMBEDDING_MODEL=ollama/nomic-embed-text make test-live
+  ```
+
+  `make test-live` runs `pytest tests_live -rs` in the package, so a skipped run prints why.
 
 ## Packaging
 
