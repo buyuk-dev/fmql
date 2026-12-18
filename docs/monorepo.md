@@ -8,7 +8,7 @@
 
 ```
 fmql/                       # repo root (github.com/buyuk-dev/fmql)
-├── README.md               # monorepo overview, links to packages — shown on GitHub homepage
+├── README.md               # symlink to packages/fmql/README.md — shown on GitHub homepage
 ├── LICENSE                 # MIT, covers all packages
 ├── packages/
 │   ├── fmql/               # the core package (formerly repo root contents)
@@ -54,10 +54,9 @@ Per-package only. Each `packages/*/CHANGELOG.md` tracks that package's releases 
 
 ## READMEs
 
-Two kinds, distinct purposes:
+The top-level `README.md` is a link to the core package's README: a symbolic link to `packages/fmql/README.md`. That file is the GitHub homepage and also fmql's PyPI page, so the repository and PyPI show one page.
 
-- **Top-level `README.md`** — the GitHub homepage. Explains that this is a monorepo, lists packages with one-line descriptions, links to each package's PyPI page and subdirectory.
-- **Per-package `packages/*/README.md`** — shipped to PyPI as that package's description. Focused on that package alone, written as if it were the only thing in the repo.
+Each other `packages/*/README.md` is shipped to PyPI as that package's description. It is focused on that package alone, written as if it were the only thing in the repo.
 
 ## Issues and discussions
 
