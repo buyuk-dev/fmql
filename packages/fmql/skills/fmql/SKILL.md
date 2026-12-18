@@ -1,311 +1,158 @@
 ---
 name: fmql
-description: Use fmql whenever the user works with a directory of markdown or frontmatter files — notes, tasks, Zettelkasten, an Obsidian vault, a project-management packet collection, a knowledge base, a "digital garden" — and wants to query, aggregate, traverse, or bulk-edit YAML frontmatter fields. Reach for this instead of grep whenever the user's question involves structured fields (status, priority, tags, due_date, assignees, uuid, dependency links like blocked_by or belongs_to) or whenever a mutation needs to apply across many files at once. Also triggers on "find all docs where…", "set status on every overdue task", "describe this workspace", "what's blocking task-X", "cycle detection", "traverse blocked_by", "bulk-edit frontmatter", "query my notes". If the user mentions "frontmatter", "YAML header", "markdown metadata", or points at a directory of .md files, load this skill.
+description: Query, traverse and bulk-edit the YAML frontmatter of a folder of markdown files with the fmql CLI. Use it when the user works with a directory of .md files (notes, tasks, an Obsidian vault, a knowledge base) and asks about frontmatter fields such as status, priority, tags, dates or links between files, as in "find all tasks where…", "set status on every overdue task", "what is blocking task-42", "find dependency cycles", "describe this workspace" or "bulk-edit frontmatter". It also covers semantic search with the fmql-semantic plugin, for finding notes by meaning or topic, hybrid BM25 and embedding search, reranking and indexing a vault, as in "find my notes about quarterly planning" or "semantic search my vault".
 ---
 
 # fmql
 
-fmql (FrontMatter utilities) is a schemaless query engine and editor for directories of markdown files with YAML frontmatter. Think of a folder of `.md` files as a document collection: fmql lets you query it like a database, traverse references between files like a graph, and edit YAML properties across the whole result set in one command — without any schema setup.
+fmql queries and edits a folder of markdown files with YAML frontmatter as if it were a database. Each file is a *packet*, and its id is its path relative to the workspace root. There is no schema and no setup. Install it with `pip install fmql`.
 
-## When to reach for fmql (vs. grep or ad-hoc scripts)
+## When to use fmql
 
-Use fmql when any of the following apply:
+Use fmql rather than grep or a script when:
 
-- The user's filter involves **typed comparisons** on frontmatter fields (`t.priority > 2`, `t.due_date < today+0d`, `t.status IN [...]`). grep only does substrings; fmql compares the parsed YAML value.
-- The user wants to **edit the same field across many files** (e.g. "escalate every overdue active task"). fmql preserves comments, key order, and quoting; grep + sed does not.
-- The user wants to **follow references between files** (`blocked_by`, `belongs_to`, `in_sprint`) — transitively, or to detect cycles.
-- The user wants to **understand** an unfamiliar workspace (what fields exist, what types, what values).
-- The user wants to **combine a search hit list with a structured filter** (e.g. "pages matching 'auth rewrite' that are also `status = in_progress`").
+- a filter compares frontmatter values, such as `t.priority > 2` or `t.due_date < today+0d`. grep only matches text.
+- the same field must change in many files. fmql keeps comments and key order, which sed and most scripts do not.
+- the question follows links between files, such as `blocked_by` or `belongs_to`, over one hop, many hops or around a cycle.
+- you need to learn which fields an unknown workspace holds.
+- the user wants files about a topic rather than files with given words: see [Semantic search](#semantic-search).
 
-Use grep instead when the user just wants a literal substring match in body text and doesn't care about frontmatter structure. Use fmql's `search` subcommand (with `--backend grep` — the default) when you want grep semantics but also want the result to pipe into other fmql commands.
+Use grep when you want a literal string in the body and the frontmatter does not matter.
 
-## Invocation
+## Start here
 
-The CLI entry point is `fmql`. Install with `pip install fmql` (or `uv run fmql …` from inside the fmql source tree). Python 3.11+. No configuration, no init step — point it at any directory of `.md` files with YAML frontmatter and it works.
+On a workspace you do not know, run `fmql describe` first. It lists every field, the types its values take and its most common values. Field names you guess give empty results that look like a bug.
 
-For programmatic use (when writing a script rather than running shell commands):
+```bash
+fmql describe -w ./proj
+fmql describe -w ./proj --format json --top 10
+```
+
+This skill holds only what `--help` does not say. For flags and output formats, run `fmql --help` and `fmql <command> --help`, and read them before you use a command for the first time. To parse output, ask for `--format json`.
+
+## Query
+
+`fmql query` takes one Cypher query. Put it in single quotes, so the shell leaves it alone.
+
+```bash
+fmql query 'MATCH (t) WHERE t.status = "active" AND t.priority > 2 RETURN t' -w ./proj
+fmql query 'MATCH (t) WHERE t.status IN ["todo", "doing"] AND t.due_date < today+0d RETURN t.title, t.due_date ORDER BY t.due_date' -w ./proj
+fmql query 'MATCH (t) WHERE t.tags CONTAINS "urgent" RETURN count(t)' -w ./proj
+fmql query 'MATCH (t) WHERE t.title MATCHES "^\\[WIP\\]" RETURN t' -w ./proj
+```
+
+What fmql's Cypher does that you might not expect:
+
+- **Comparisons never convert types.** `t.priority > 2` matches only numbers. A file with `priority: high` or `priority: "3"` is left out of the result, without an error. When results seem to be missing, check the field's types with `fmql describe`.
+- **Dates.** Compare dates only with relative dates, and the offset is required. `today`, `yesterday` or `tomorrow` with a `d` or `w` offset, such as `today+0d` or `today-2w`, gives a date. `now`, or an `s`, `m` or `h` offset, gives a date and time. A date field, such as `due: 2026-12-01`, needs the first kind: `t.due < today+1h` returns nothing, without an error. A field with a time needs the second kind, and only when the time has a timezone (`Z` or an offset such as `+01:00`): a time with no timezone, such as `2026-12-01T10:00:00`, matches no relative date, silently, so check the field's values with `fmql describe` or a query before you rely on a date comparison. `today()` and a bare date such as `2026-05-01` do not parse, and a quoted date is a string, which never matches a date value.
+- **Labels are ignored.** `MATCH (t:Task)` matches every file, so an update on it edits the whole workspace. Filter on a field instead: `MATCH (t) WHERE t.type = "task"`.
+- **`count(t)` must be the only RETURN item.** `RETURN t.status, count(t)` fails. For counts per value, use `group_by` in [Python](#python).
+- **Missing and empty.** `IS NULL` matches a field that is missing or null. `IS EMPTY` matches one that is missing, null or empty (`""`, `[]` or `{}`). `IS NOT NULL` and `IS NOT EMPTY` match the rest.
+- `CONTAINS` finds a substring in a string, or an element in a list. `MATCHES` tests a regular expression. Inside a Cypher string, write a backslash twice.
+- `t.path`, `t.filename` and `t.slug` come from the file's path, unless the frontmatter has a field of that name.
+
+## Follow links
+
+A link is a frontmatter value that names another file. A resolver finds that file:
+
+| Resolver | The value is |
+|---|---|
+| `path` (the default) | a path, relative to the file that holds it |
+| `uuid` | the target's `uuid` field |
+| `slug` | the target's `slug` field, or its file name without `.md` |
+| `id` | the target's `id` field, as a number or a string |
+
+Pass one with `--resolver`, or set them in the `fmql:` block of the workspace's `WORKSPACE.md`, under `default_resolver` and `resolvers` (one per field).
+
+There are two ways to follow links:
+
+- `--follow FIELD` walks from the files a query returns. `--depth` sets the number of hops (`'*'` for all of them), `--direction reverse` walks the links that point at those files, and `--include-origin` keeps the files you started from. `fmql subgraph` returns the files and links it reaches as JSON.
+- A MATCH pattern names the hops inside the query, and can filter the files at both ends. `*` follows any number of hops, `*1..3` from one to three.
+
+```bash
+fmql query 'MATCH (t) WHERE t.uuid = "task-42" RETURN t' -w ./proj --follow blocked_by --depth '*' --resolver uuid
+fmql query 'MATCH (t) WHERE t.uuid = "task-42" RETURN t' -w ./proj --follow blocked_by --direction reverse --resolver uuid
+fmql subgraph 'MATCH (t) WHERE t.uuid = "task-42" RETURN t' -w ./proj --follow blocked_by --resolver uuid
+fmql query 'MATCH (a)-[:belongs_to]->(e) WHERE e.type = "epic" AND a.status <> "done" RETURN a, e' -w ./proj
+fmql query 'MATCH (a)-[:blocked_by*1..3]->(b) WHERE b.status <> "done" RETURN a, b' -w ./proj
+fmql query 'MATCH (a)-[:blocked_by*]->(a) RETURN a' -w ./proj
+```
+
+The last query finds dependency cycles. A link that finds no file is dropped without a word. `--diagnose` reports them on stderr: one summary per link field, with a sample of the values that find no file and the resolver that would fit them, and one line per wikilink or markdown link that finds no file or more than one.
+
+## Edit
+
+`fmql update` changes the files a MATCH selects. It needs `SET` or `REMOVE`, and takes no `RETURN`.
+
+Preview every edit with `--dry-run`, read the diff, then apply the same command with `--yes`:
+
+```bash
+fmql update 'MATCH (t) WHERE t.due_date < today+0d AND t.status <> "done" SET t.status = "overdue"' -w ./proj --dry-run
+fmql update 'MATCH (t) WHERE t.due_date < today+0d AND t.status <> "done" SET t.status = "overdue"' -w ./proj --yes
+```
+
+Without `--yes`, fmql asks for confirmation on the terminal. Without `--yes` and without a terminal, as in most agent shells, the edit stops with the error `no terminal for confirmation; use --yes` and writes nothing.
+
+More edits:
+
+```bash
+fmql update 'MATCH (t) WHERE t.status = "todo" SET t.status = "doing", t.priority = 2' -w ./proj --dry-run
+fmql update 'MATCH (t) WHERE t.priority > 3 SET t.tags += "urgent"' -w ./proj --dry-run
+fmql update 'MATCH (t) WHERE t.tags CONTAINS "old" SET t.tags = [x IN t.tags WHERE x <> "old"]' -w ./proj --dry-run
+fmql update 'MATCH (t) WHERE t.assignee IS NOT NULL SET t.owner = t.assignee REMOVE t.assignee' -w ./proj --dry-run
+fmql update 'MATCH (t) WHERE t.archived IS NOT NULL SET t.archived = NOT t.archived' -w ./proj --dry-run
+```
+
+- `+=` appends to a list, and makes the list if the field is missing.
+- `NOT` flips a boolean, or each element of a list of booleans. If any file it matches lacks the field or holds another type, the whole edit fails, so filter on the field first.
+- A rename is a `SET` and a `REMOVE`. The new key goes at the end of the frontmatter.
+- An edit keeps the frontmatter's comments and key order, and leaves the body alone. `--fast` is quicker, but rewrites the frontmatter without its comments and layout.
+- A `-` after the query limits the MATCH to the packet ids read from stdin, one per line, as `fmql query` and `fmql search` print them:
+
+```bash
+fmql search "auth rewrite" -w ./proj --format paths | fmql update 'MATCH (t) SET t.reviewed = false' - -w ./proj --dry-run
+```
+
+## Search
+
+`fmql search` runs a search backend over the workspace. The default backend, `grep`, matches a literal string. `fmql query --search` keeps only the query's results that the search finds:
+
+```bash
+fmql search "auth rewrite" -w ./proj
+fmql query 'MATCH (t) WHERE t.status = "doing" RETURN t' -w ./proj --search "auth rewrite"
+```
+
+`fmql query -` reads packet ids from stdin in place of a query, so `fmql search ... --format paths | fmql query - --format json` prints the frontmatter of each hit. `fmql list-backends` lists the backends that are installed.
+
+## Semantic search
+
+When the user wants files by meaning or topic, or the words they use may not be in the files, read [references/semantic.md](references/semantic.md). Check first with `fmql list-backends` that the `semantic` backend is installed. If it is not, install the `fmql-semantic` package into the environment that runs fmql.
+
+## Other things to know
+
+- A file whose frontmatter does not parse is skipped, with the warning `skipped <path>: invalid YAML frontmatter` on stderr. If `fmql describe` counts fewer files than you expect, look for these warnings.
+- A value shaped like a number or a date that is not a valid one, such as `2024-13-45`, is read as text, with a warning. `--strict` skips its file instead.
+- A packet's id is its path, whatever `id` field its frontmatter has.
+
+## Python
 
 ```python
-from fmql import Workspace, Query
+from fmql import Query, Workspace
 
-ws = Workspace("./project")
+ws = Workspace("./proj")
 for packet in Query(ws).where(status="active", priority__gt=2):
     print(packet.id, packet.frontmatter)
 ```
 
-A "packet" is fmql's word for a single frontmatter file. Each packet has an `id` (path relative to the workspace root), a `frontmatter` dict, and a `body` string.
+`where` takes `field__op=value`, with the ops `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `contains`, `icontains`, `startswith`, `endswith`, `matches`, `exists`, `not_empty`, `is_null` and `type`. `is_null` matches only an explicit null, unlike Cypher's `IS NULL`. `.set(...)` returns a plan that writes nothing: `.preview()` shows its diff, and `.apply(confirm=False)` writes it without asking.
 
-## Command surface
+`Query(ws).cypher("...")` takes only a query whose RETURN is a single variable, such as `RETURN t`, and gives a `Query` to go on with. For other RETURNs, `fmql.compile_cypher(text, ws)` gives the rows.
 
-Every command takes `--workspace/-w ROOT` for the workspace; if omitted, the cwd is used.
-
-**Read:**
-| Command | Purpose | Example |
-|---|---|---|
-| `query` | Run a Cypher query (filter, traversal, aggregation, optional SET/REMOVE) | `fmql query 'MATCH (t) WHERE t.status = "active" AND t.priority > 2 RETURN t' -w ./proj` |
-| `describe` | Introspect a workspace (fields, types, samples) | `fmql describe -w ./proj --format json --top 10` |
-| `subgraph` | Reachability closure as `{nodes, edges}` JSON | `fmql subgraph 'MATCH (t) WHERE t.uuid = "task-1" RETURN t' -w ./proj --follow blocked_by` |
-| `search` | Run a search backend (default: grep) | `fmql search "alice" -w ./proj -k 10` |
-
-**Edit** (always Cypher-shaped, applies to whatever MATCH selects):
-| Command | Purpose | Example |
-|---|---|---|
-| `update` | Pattern-match and edit packets (`MATCH ... [SET\|REMOVE]`) | `fmql update 'MATCH (t) WHERE t.status = "todo" SET t.status = "done"' -w ./proj` |
-
-**Index / discovery / utility:**
-| Command | Purpose | Example |
-|---|---|---|
-| `index` | Build an index for an indexed search backend | `fmql index --backend semantic -w ./proj` |
-| `list-backends` | Enumerate installed search backends | `fmql list-backends --format json` |
-| `version` | Print fmql version | `fmql version` |
-
-Run `fmql <command> --help` for the full flag list on any command.
-
-## Cypher cheatsheet
-
-The whole expression is a single shell argument, so wrap it in quotes. Keywords are case-insensitive.
-
-**Pattern:** `MATCH (var)` for "every packet"; `MATCH (a)-[:field]->(b)` for one hop; `*`, `*N..M` for transitive / bounded multi-hop.
-
-**Logical operators:** `AND`, `OR`, `NOT`, parentheses.
-
-**Comparisons:** `=`, `!=` (or `<>`), `<`, `<=`, `>`, `>=`.
-
-**String / list / existence:**
-- `CONTAINS "sub"` — substring in string field, or element in list field.
-- `MATCHES "regex"` — regex against string.
-- `IN ["a", "b", 3]` — membership.
-- `IS EMPTY` / `IS NOT EMPTY` — field missing, null, or empty-sequence.
-- `IS NULL` — field explicitly null.
-
-**Values:** quoted strings (`"active"`), integers (`42`), floats (`3.14`), booleans (`true`/`false`), ISO dates (`2026-05-01`).
-
-**Date sentinels:** `today+0d`, `today-7d`, `now+1h`, `today+30d` (the offset suffix is required).
-
-**Examples:**
-
-```bash
-fmql query 'MATCH (t) WHERE t.status = "active" AND t.priority > 2 RETURN t' -w ./proj
-fmql query 'MATCH (t) WHERE t.due_date < today+0d AND t.status != "done" RETURN t' -w ./proj
-fmql query 'MATCH (t) WHERE t.tags CONTAINS "urgent" OR t.priority >= 3 RETURN t' -w ./proj
-fmql query 'MATCH (t) WHERE t.status IN ["todo", "in_progress"] RETURN t' -w ./proj
-fmql query 'MATCH (t) WHERE NOT (t.assigned_to IS EMPTY) RETURN t' -w ./proj
-fmql query 'MATCH (t) WHERE t.title MATCHES "^\\[WIP\\]" RETURN t' -w ./proj
-```
-
-**Type honesty — critical:** `t.priority > 2` only matches packets where `priority` is an int/float greater than 2. If one file has `priority: high` (string), it's silently excluded from the result — *not* coerced, *not* an error. This is intentional: mixed-type workspaces stay queryable without accidental conversions. If the user is confused about missing results, run `fmql describe` and look at the observed types per field.
-
-**Use `MATCH (t) RETURN t` to match every packet** — handy when you want to start from "everything" and then `--follow`.
-
-## Traversal (`--follow`)
-
-Once you have a result set, you can walk references out of it:
-
-```bash
-# Direct dependencies of task-42
-fmql query 'MATCH (t) WHERE t.uuid = "task-42" RETURN t' -w ./proj --follow blocked_by --depth 1
-
-# Transitive dependency chain
-fmql query 'MATCH (t) WHERE t.uuid = "task-42" RETURN t' -w ./proj --follow blocked_by --depth '*'
-
-# What does task-42 unblock? (incoming edges)
-fmql query 'MATCH (t) WHERE t.uuid = "task-42" RETURN t' -w ./proj --follow blocked_by --direction reverse
-```
-
-Pick a resolver with `--resolver`:
-- `path` (default) — `blocked_by: ../tasks/task-41.md` resolves relative to the packet's file.
-- `uuid` — `blocked_by: task-41` matches the packet whose frontmatter has `uuid: task-41`.
-- `slug` — same idea but matching a `slug` field.
-
-Unresolvable references are dropped silently. `--include-origin` keeps the starting packets in the output.
-
-For anything beyond simple one-field walks (multi-hop patterns, multiple relationship types, cycle detection, WHERE clauses on both ends), express the traversal directly in `MATCH`.
-
-## Cypher patterns (multi-hop and graph shapes)
-
-```
-MATCH (a)-[:field]->(b)                   # single hop
-MATCH (a)-[:field*]->(b)                  # transitive
-MATCH (a)-[:field*1..5]->(b)              # bounded depth
-MATCH (a)-[:blocked_by*]->(a)             # cycle detection
-WHERE a.status = "active" AND b.priority > 2
-RETURN a
-RETURN a, b
-RETURN a.title
-RETURN count(a)
-```
-
-Node labels are parsed but ignored (fmql is schemaless). For single-variable `RETURN`, output defaults to `paths`; for multi-var or count/field returns, default is TSV (`rows`). Use `--format json` for structured parsing.
-
-```bash
-fmql query 'MATCH (a)-[:blocked_by*]->(a) RETURN a' -w ./proj
-fmql query 'MATCH (a)-[:belongs_to]->(e) WHERE e.type = "epic" RETURN a, e' -w ./proj
-```
-
-### Virtual properties
-
-Three computed fields are exposed on every packet — `t.path`, `t.filename`, `t.slug`. They behave like frontmatter fields in `WHERE` / `SET` / `RETURN`. Use them when the user wants to filter or rewrite by file identity:
-
-```bash
-fmql query 'MATCH (t) WHERE t.path = "tasks/task-42.md" RETURN t' -w ./proj
-fmql update 'MATCH (t) WHERE t.title IS EMPTY SET t.title = t.slug' -w ./proj
-```
-
-Frontmatter wins on conflict — if a packet has its own `path` field, that value shadows the virtual one.
-
-## Workspace introspection — always start here
-
-When you're handed an unfamiliar workspace, run `describe` first. It tells you which fields actually exist, what types they take, and a sample of distinct values. Writing Cypher by guessing field names leads to empty results you'll blame on a bug; `describe` removes the guesswork:
-
-```bash
-fmql describe -w ./proj --format json --top 10
-```
-
-JSON output gives you `{field, types, sample_values, count}` per field — easy to scan, easy to parse.
-
-## Bulk edits — `fmql update`
-
-All edits go through `fmql update`. Encode the *which packets* part as a `MATCH ... WHERE ...` filter, and the *what to change* part as `SET` / `REMOVE`. Required: at least one of `SET` or `REMOVE`. Forbidden in `update`: `RETURN` and `ORDER BY` — use `fmql query` if you need to write *and* project in one shot.
-
-```bash
-# Preview
-fmql update 'MATCH (t) WHERE t.due_date < today() AND t.status != "done" SET t.status = "escalated"' \
-  -w ./proj --dry-run
-
-# Apply after inspecting the diff
-fmql update 'MATCH (t) WHERE t.due_date < today() AND t.status != "done" SET t.status = "escalated"' \
-  -w ./proj --yes
-```
-
-**SET operators:**
-- `SET t.f = expr` — replace.
-- `SET t.f += expr` — append to a list (creates `[expr]` if missing).
-- `SET t.f = NOT t.f` — toggle a boolean (broadcasts element-wise over lists).
-- `SET t.f = [x IN t.list WHERE pred (| projection)?]` — Neo4j-style list comprehension (filter + optional project).
-
-**REMOVE clause:** `REMOVE t.f, t.g, …` deletes those keys from each matched packet.
-
-**Renames** (no native syntax — compose SET + REMOVE):
-
-```bash
-fmql update 'MATCH (t) WHERE t.assignee IS NOT EMPTY
-             SET t.assigned_to = t.assignee REMOVE t.assignee' -w ./proj --yes
-```
-
-(The new key lands at the end of the YAML map; the old slot's position/comments are not preserved.)
-
-**Drop one item from a list:**
-
-```bash
-fmql update 'MATCH (t) SET t.tags = [x IN t.tags WHERE x <> "deprecated"]' -w ./proj
-```
-
-**Safety model.** Edits are format-preserving — `ruamel.yaml` round-trips the file, so comments, key order, quoting, and body bytes on untouched keys survive intact. But the files still get rewritten. Two guardrails:
-- `--dry-run` shows a unified diff without writing. **Use this first on any result set you can't eyeball manually.**
-- Without `--yes`, the diff prints and the command waits for confirmation at `/dev/tty`. In a CI/non-TTY environment, pass `--yes` or the edit will hang.
-
-## Search backends
-
-`fmql search` and `fmql query --search` run pluggable search backends. The default is `grep` (literal substring match, zero setup). Check what's available:
-
-```bash
-fmql list-backends           # human-readable
-fmql list-backends --format json
-```
-
-You can combine search with a structured filter in one pipeline:
-
-```bash
-fmql query 'MATCH (t) WHERE t.status = "in_progress" RETURN t' -w ./proj --search "auth rewrite" --index grep
-```
-
-For meaning-based / hybrid retrieval over a notes vault, the separate `fmql-semantic` package registers a `semantic` backend — load the fmql-semantic skill when the user wants semantic search, RAG, embeddings, or hybrid BM25+dense retrieval.
-
-## Output formats for agent parsing
-
-- `--format paths` — one packet id per line. Default on `query` when `RETURN` is a single packet variable. Default on `search`. Requires single-packet-var `RETURN` on `query`.
-- `--format json` — one JSON object per line (NDJSON-ish). `query` emits `{id, frontmatter}` for single-packet-var `RETURN`, otherwise `{columns, row}`; `search` emits `{id, score, snippet}`; `describe` emits one object describing the whole workspace.
-- `--format rows` — TSV. Default on `query` for multi-var / count / field returns. Available on `search`.
-
-When you need to parse results, prefer JSON over paths: paths lose the field values, forcing a second query to recover them.
-
-## Example workflows
-
-**1. First look at an unfamiliar workspace**
-
-```bash
-fmql describe -w ./vault --format json --top 10
-```
-
-Read the output, identify the interesting fields, then narrow down with `query`.
-
-**2. Bulk escalate stale work**
-
-```bash
-fmql update 'MATCH (t) WHERE t.status IN ["todo","in_progress"] AND t.due_date < today() SET t.status = "escalated"' \
-  -w ./proj --dry-run
-# inspect the diff, then:
-fmql update 'MATCH (t) WHERE t.status IN ["todo","in_progress"] AND t.due_date < today() SET t.status = "escalated"' \
-  -w ./proj --yes
-```
-
-**3. "What's blocking task-42?"**
-
-```bash
-fmql query 'MATCH (t) WHERE t.uuid = "task-42" RETURN t' -w ./proj \
-  --follow blocked_by --depth '*' --resolver uuid --format json
-```
-
-**4. Find dependency cycles**
-
-```bash
-fmql query 'MATCH (a)-[:blocked_by*]->(a) RETURN a' -w ./proj
-```
-
-**5. Count completed tasks per sprint**
+Counts and sums per value, which Cypher cannot do, come from `group_by` and `aggregate`, with `Count`, `Sum`, `Avg`, `Min` and `Max`:
 
 ```python
-from fmql import Workspace, Query, Count
+from fmql import Count, Sum
 
-ws = Workspace("./proj")
-(
-    Query(ws)
-    .where(type="task", status="done")
-    .group_by("in_sprint")
-    .aggregate(count=Count())
-)
+Query(ws).where(type="task").group_by("status").aggregate(n=Count(), points=Sum("points"))
+# {'done': {'n': 1, 'points': 2}, 'todo': {'n': 1, 'points': 3}}
 ```
-
-## Gotchas
-
-- **No TTY → must pass `--yes`.** Piping into an edit in CI or a sandboxed shell with no `/dev/tty` will hang at the confirmation prompt.
-- **Regex backslashes in shells.** `MATCHES "^\\[WIP\\]"` — the double backslash is needed so the shell passes a single backslash through to the regex engine.
-- **`IN` list literals use JSON syntax:** `IN ["a", "b"]`, commas separate, strings quoted.
-- **Malformed frontmatter is silently skipped.** If `describe` reports fewer packets than you expect, a file's YAML probably doesn't parse. Open it manually.
-- **`query` default format depends on `RETURN`.** Single-packet-var `RETURN` defaults to `paths`; multi-var / count / field defaults to TSV. If you pipe to `jq`, pass `--format json`.
-- **Reserved-looking field names are fine.** fmql has no schema; `type`, `status`, `id` are just keys. (Note: fmql uses the file path as the packet `id`, independent of any `id` field inside the frontmatter.)
-- **Python API uses `field__op=value`** (Django-style) — `priority__gt=2`, `tags__contains="urgent"`, `assigned_to__not_empty=True`.
-
-## Quick reference — Python operators
-
-When writing a Python script instead of shell commands:
-
-| Operator suffix | Meaning |
-|---|---|
-| (none) / `eq` | equals |
-| `ne` / `not` | present and not equal |
-| `gt`, `gte`, `lt`, `lte` | typed ordering |
-| `in`, `not_in` | list membership |
-| `contains`, `icontains` | substring (string field) or element (list field); `i` = case-insensitive |
-| `startswith`, `endswith` | string prefix/suffix |
-| `matches` | regex |
-| `exists` | field is present |
-| `not_empty` | present and non-empty |
-| `is_null` | value is explicitly `None` |
-| `type` | type-name match (`"int"`, `"str"`, `"list"`, `"date"`, …) |
-
-`Query(ws).where(...)` is lazy — iterate it, call `.group_by().aggregate(...)`, chain `.follow(...)`, or call `.set(...).dry_run() / .apply()` for edits.
-
----
-
-If the user's question isn't really about frontmatter-structured data — e.g. they just want to grep through some source files — don't force fmql into it. This skill is for the cases where treating the directory as a queryable collection pays off.

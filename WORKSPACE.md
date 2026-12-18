@@ -16,12 +16,11 @@ architecture: .wanda/architecture/
     - packages/fmql/src/fmql/search/ — search plugin protocols, registry, conformance helpers, grep backend (component search)
     - packages/fmql/src/fmql/cli/ — the `fmql` command, one `cmd_*.py` per command (component cli)
     - packages/fmql/tests/ — core tests; `cli/` and `search/` subfolders, `fixtures/project_pm/` sample tree
-    - packages/fmql/skills/fmql/ — agent skill describing the CLI
+    - packages/fmql/skills/fmql/ — agent skill describing the CLI; `references/semantic.md` covers semantic search
   - packages/fmql-semantic/ — plugin package `fmql-semantic`: the `semantic` hybrid search backend (component semantic)
     - packages/fmql-semantic/src/fmql_semantic/ — backend, config, embeddings, rerank, retrieval
     - packages/fmql-semantic/src/fmql_semantic/storage/ — SQLite index schema, connection, writer
     - packages/fmql-semantic/tests/ — plugin tests; `fakes/` stands in for LiteLLM
-    - packages/fmql-semantic/skills/fmql-semantic/ — agent skill for semantic search
 - docs/ — cross-package design documents (`design.md`, `plugins.md`, `fmql-semantic.md`, `monorepo.md`, `roadmap.md`)
   - docs/tasks/ — task specs, `NNNN-<slug>.md`
   - docs/decisions/ — ADRs, `NNNN-<slug>.md`
