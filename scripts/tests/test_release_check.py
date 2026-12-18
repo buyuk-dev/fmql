@@ -186,6 +186,7 @@ def test_unknown_package_is_refused():
         ("lint", ["make", "lint"]),
         ("tests", ["env", "CI=true", "GITHUB_ACTIONS=true", "make", "test"]),
         ("build of fmql-semantic", ["uv", "build"]),
+        ("twine check of fmql-semantic", ["uvx", "--from", "twine==7.0.0", "twine", "check"]),
         ("install of", ["uv", "pip", "install"]),
     ],
 )
@@ -214,6 +215,24 @@ def test_tests_run_with_the_variables_github_actions_sets(tmp_path, monkeypatch,
         [*tests[:-2], sys.executable, "-c", show], capture_output=True, text=True, check=True
     )
     assert shown.stdout.split() == ["true", "true"]
+
+
+@pytest.mark.parametrize("package", [CORE, SEMANTIC])
+def test_twine_of_the_upload_action_checks_the_sdist_and_wheel_of_each_build(
+    tmp_path, monkeypatch, package
+):
+    fake = FakeRun(package)
+    monkeypatch.setattr(rc, "run", fake)
+    rc.release_check(package, make_repo(tmp_path / "repo"), tmp_path / "work")
+
+    checks = [cmd for cmd in fake.calls if "twine" in cmd]
+    built = [CORE] if package is CORE else [CORE, package]
+    assert all(
+        cmd[:6] == ["uvx", "--from", "twine==7.0.0", "twine", "check", "--strict"] for cmd in checks
+    )
+    assert [[Path(arg).name for arg in cmd[6:]] for cmd in checks] == [
+        [f"{b.module}-1.0-py3-none-any.whl", f"{b.module}-1.0.tar.gz"] for b in built
+    ]
 
 
 def test_semantic_check_builds_outside_the_repo_and_installs_this_clones_fmql(
