@@ -59,10 +59,14 @@ def warn_read_as_text(source: str, values: list[str]) -> None:
 
 
 def _fence_pattern(eol: str) -> re.Pattern[str]:
+    """The frontmatter block: closed by the first fence line after the opening
+    one. Its lines are optional and lazy (``??``), so an empty block
+    (``---``, ``---``) ends at once and a ``---`` line in the body stays in
+    the body."""
     esc_fence = re.escape(FENCE)
     esc_eol = re.escape(eol)
     return re.compile(
-        rf"^{esc_fence}{esc_eol}((?:.*?{esc_eol})?){esc_fence}(?:{esc_eol}|\Z)",
+        rf"^{esc_fence}{esc_eol}((?:.*?{esc_eol})??){esc_fence}(?:{esc_eol}|\Z)",
         re.DOTALL,
     )
 
@@ -216,10 +220,7 @@ def serialize_packet(
             yaml_text = dump_fast(fm) if fast else dump_round_trip(fm)
             if eol != "\n":
                 yaml_text = yaml_text.replace("\n", eol)
-        body_out = b
-        if not packet.has_frontmatter and body_out.startswith(FENCE + eol):
-            body_out = eol + body_out
-        out = packet.raw_prefix + FENCE + eol + yaml_text + FENCE + eol + body_out
+        out = packet.raw_prefix + FENCE + eol + yaml_text + FENCE + eol + b
 
     if packet.newline_at_eof:
         if not out.endswith(eol):

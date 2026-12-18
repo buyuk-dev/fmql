@@ -123,15 +123,14 @@ def test_set_on_no_frontmatter_creates_fence(tmp_path: Path) -> None:
     assert result == "---\nstatus: new\n---\njust plain markdown\n"
 
 
-def test_set_on_no_fm_guards_body_starting_with_fence(tmp_path: Path) -> None:
+def test_set_on_no_fm_keeps_body_starting_with_fence(tmp_path: Path) -> None:
     text = "---\nhorizontal rule below body\n"
     _write(tmp_path, "x.md", text)
     ws = Workspace(tmp_path)
     plan_set(ws, ["x.md"], status="new").apply(confirm=False)
     result = _read(tmp_path, "x.md")
-    # New FM fence pair, then a blank line separator, then the original body
-    # which starts with the markdown ---.
-    assert result.startswith("---\nstatus: new\n---\n\n---\n")
+    # New FM fence pair, then the original body, which starts with the markdown ---.
+    assert result == "---\nstatus: new\n---\n---\nhorizontal rule below body\n"
 
 
 def test_remove_last_key_emits_empty_fence_pair(tmp_path: Path) -> None:

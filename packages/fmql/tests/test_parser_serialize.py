@@ -70,7 +70,7 @@ def test_synthesize_frontmatter_on_no_fm_file() -> None:
     assert out == "---\nstatus: new\n---\nplain body\n"
 
 
-def test_synthesize_frontmatter_guards_body_starting_with_fence() -> None:
+def test_synthesize_frontmatter_keeps_body_starting_with_fence() -> None:
     from ruamel.yaml.comments import CommentedMap
 
     text = "---\nhorizontal rule markdown\n"
@@ -79,7 +79,8 @@ def test_synthesize_frontmatter_guards_body_starting_with_fence() -> None:
     new_fm = CommentedMap()
     new_fm["status"] = "new"
     out = serialize_packet(pkt, frontmatter=new_fm)
-    assert out.startswith("---\nstatus: new\n---\n\n---\n")
+    assert out == "---\nstatus: new\n---\n---\nhorizontal rule markdown\n"
+    assert parse(out, pid="x.md", abspath=Path("/x.md")).body == "---\nhorizontal rule markdown\n"
 
 
 def test_empty_map_after_mutation_emits_empty_fence_pair() -> None:

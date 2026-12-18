@@ -6,12 +6,23 @@ from types import SimpleNamespace
 from typing import Any, Callable
 
 import pytest
+from hypothesis import settings
 from ruamel.yaml import YAML
 
 from fmql.cli import _run
 from fmql.search import BackendInfo, IndexStats, registry
 from fmql.search import clear_cache as _clear_search_cache
 from fmql.workspace import Workspace
+
+# Property tests try the same inputs on every run: derandomized, with no example
+# database to replay earlier failures from, no deadline (they test results, not
+# speed) and a set number of examples per test. "fmql-wide" searches further,
+# on new inputs each run: pytest --hypothesis-profile=fmql-wide
+settings.register_profile("fmql", derandomize=True, database=None, deadline=None, max_examples=100)
+settings.register_profile(
+    "fmql-wide", settings.get_profile("fmql"), derandomize=False, max_examples=2000
+)
+settings.load_profile("fmql")
 
 
 @pytest.fixture(autouse=True)

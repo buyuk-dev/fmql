@@ -63,6 +63,14 @@ def test_rename_through_query_renames_key_and_keeps_value(ws) -> None:
     assert disk["c.md"] == {"status": "closed", "owner": "carol", "done": False}
 
 
+def test_set_and_rename_through_query_take_fields_named_ws_and_targets(make_workspace) -> None:
+    ws = make_workspace({"a.md": {"frontmatter": {"ws": 1, "targets": 2}}})
+    Query(ws).set(ws=10, targets=20).apply(confirm=False)
+    assert _on_disk(ws)["a.md"] == {"ws": 10, "targets": 20}
+    Query(ws).rename(ws="w", targets="t").apply(confirm=False)
+    assert _on_disk(ws)["a.md"] == {"w": 10, "t": 20}
+
+
 def test_rename_absent_field_leaves_file_unchanged(make_workspace) -> None:
     ws = make_workspace(
         {

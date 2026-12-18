@@ -242,7 +242,7 @@ class Query:
     def ids(self) -> list[PacketId]:
         return self._execute()
 
-    def set(self, **assignments: Any) -> "EditPlan":
+    def set(self, /, **assignments: Any) -> "EditPlan":
         from fmql.edits import plan_set
 
         return plan_set(self.workspace, self.ids(), **assignments)
@@ -252,12 +252,12 @@ class Query:
 
         return plan_remove(self.workspace, self.ids(), *fields)
 
-    def rename(self, **mapping: str) -> "EditPlan":
+    def rename(self, /, **mapping: str) -> "EditPlan":
         from fmql.edits import plan_rename
 
         return plan_rename(self.workspace, self.ids(), **mapping)
 
-    def append(self, **assignments: Any) -> "EditPlan":
+    def append(self, /, **assignments: Any) -> "EditPlan":
         from fmql.edits import plan_append
 
         return plan_append(self.workspace, self.ids(), **assignments)

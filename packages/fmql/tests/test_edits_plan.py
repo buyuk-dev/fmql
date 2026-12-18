@@ -15,6 +15,15 @@ def test_plan_set_basic_preview(project_pm_ws) -> None:
     assert "+status: escalated" in text
 
 
+def test_plan_set_and_rename_take_fields_named_ws_and_targets(make_workspace) -> None:
+    ws = make_workspace({"a.md": {"frontmatter": {"ws": 1, "targets": 2}}})
+    plan_set(ws, ["a.md"], ws=10, targets=20).apply(confirm=False)
+    assert ws.packets["a.md"].as_plain() == {"ws": 10, "targets": 20}
+    plan_rename(ws, ["a.md"], ws="w", targets="t").apply(confirm=False)
+    assert ws.packets["a.md"].as_plain() == {"w": 10, "t": 20}
+    plan_append(ws, ["a.md"], ws=1, targets=2)
+
+
 def test_plan_dry_run_equals_preview(project_pm_ws) -> None:
     plan = plan_set(project_pm_ws, ["tasks/task-1.md"], status="escalated")
     assert plan.dry_run() == plan.preview()

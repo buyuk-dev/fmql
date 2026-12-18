@@ -312,7 +312,7 @@ def _coerce_targets(ws: "Workspace", targets: Iterable[PacketId | str]) -> list[
     return result
 
 
-def plan_set(ws: "Workspace", targets: Iterable[PacketId], **assignments: Any) -> EditPlan:
+def plan_set(ws: "Workspace", targets: Iterable[PacketId], /, **assignments: Any) -> EditPlan:
     if not assignments:
         raise EditError("set requires at least one field=value assignment")
     pids = _coerce_targets(ws, targets)
@@ -330,7 +330,7 @@ def plan_remove(ws: "Workspace", targets: Iterable[PacketId], *fields: str) -> E
     return EditPlan(workspace=ws, ops=ops)
 
 
-def plan_rename(ws: "Workspace", targets: Iterable[PacketId], **mapping: str) -> EditPlan:
+def plan_rename(ws: "Workspace", targets: Iterable[PacketId], /, **mapping: str) -> EditPlan:
     if not mapping:
         raise EditError("rename requires at least one old=new mapping")
     pids = _coerce_targets(ws, targets)
@@ -338,7 +338,7 @@ def plan_rename(ws: "Workspace", targets: Iterable[PacketId], **mapping: str) ->
     return EditPlan(workspace=ws, ops=ops)
 
 
-def plan_append(ws: "Workspace", targets: Iterable[PacketId], **assignments: Any) -> EditPlan:
+def plan_append(ws: "Workspace", targets: Iterable[PacketId], /, **assignments: Any) -> EditPlan:
     if not assignments:
         raise EditError("append requires at least one field=value assignment")
     pids = _coerce_targets(ws, targets)

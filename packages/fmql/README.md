@@ -77,6 +77,10 @@ doc.frontmatter["status"] = "done"
 Path("note.md").write_text(serialize(doc))
 ```
 
+The first fence line after the opening one closes the frontmatter, so an
+opening pair of fences with nothing between them is an empty frontmatter, and
+any `key: value` lines after it belong to the body.
+
 Round-trips preserve BOM, line endings, fence style, EOF newline, and YAML
 quoting / key order on untouched fields. Use `parse(text, abspath=...)` when
 you have the contents in memory rather than on disk.
@@ -780,3 +784,5 @@ make lint    # ruff + black --check
 make cov     # pytest with coverage (fails under 84%)
 make format  # black
 ```
+
+The property tests (`tests/test_properties.py`, Hypothesis) try the same inputs on every run. To search further, on new inputs each run: `uv run pytest tests/test_properties.py --hypothesis-profile=fmql-wide`.

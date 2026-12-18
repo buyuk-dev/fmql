@@ -57,6 +57,16 @@ def test_empty_frontmatter_block():
     assert p.body == "body\n"
 
 
+def test_opening_pair_of_fences_is_an_empty_frontmatter():
+    # The first fence line after the opening one closes the block, so a second
+    # fence right away leaves "title: x" in the body.
+    text = "---\n---\ntitle: x\n---\nbody\n"
+    p = parse(text, pid="x.md", abspath=_fake_path())
+    assert p.has_frontmatter is True
+    assert dict(p.frontmatter) == {}
+    assert p.body == "title: x\n---\nbody\n"
+
+
 def test_invalid_yaml_raises():
     text = "---\nstatus: : : bad\n---\nbody\n"
     with pytest.raises(ParseError):

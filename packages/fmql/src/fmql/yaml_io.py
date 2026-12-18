@@ -2,7 +2,8 @@
 
 * **Round-trip** (ruamel.yaml): reads into round-trip objects that keep
   comments, quoting, flow-style lists and key order, and writes them back.
-  Reads and writes without ``fast`` go through it.
+  A float it read is written back as the text it was read from. Reads and
+  writes without ``fast`` go through it.
 * **Fast** (:mod:`fmql.yaml_libyaml`, PyYAML on libyaml): reads into plain
   Python values and writes them without formatting. Reads and writes with
   ``fast=True`` go through it.
@@ -32,7 +33,9 @@ from ruamel.yaml.error import YAMLError
 from ruamel.yaml.nodes import ScalarNode
 from ruamel.yaml.representer import RoundTripRepresenter
 from ruamel.yaml.scalarbool import ScalarBoolean
+from ruamel.yaml.scalarfloat import ScalarFloat
 from ruamel.yaml.tag import Tag
+from ruamel.yaml.timestamp import TimeStamp
 from yaml import __with_libyaml__ as LIBYAML
 
 if LIBYAML:
@@ -64,6 +67,28 @@ class InvalidScalarText(str):
         return type(self), (str(self), self.tag, self.style)
 
 
+class _TimeStamp(TimeStamp):
+    """A round-trip timestamp whose deep copy is the same value. ruamel's drops
+    the microseconds and the time zone, and an edit deep-copies the
+    frontmatter it changes."""
+
+    @classmethod
+    def copy_of(cls, ts: TimeStamp) -> _TimeStamp:
+        fields = (ts.year, ts.month, ts.day, ts.hour, ts.minute, ts.second, ts.microsecond)
+        copy = cls(*fields, ts.tzinfo, fold=ts.fold)
+        copy._yaml = dict(ts._yaml)
+        return copy
+
+    def __deepcopy__(self, memo: Any) -> _TimeStamp:
+        return self.copy_of(self)
+
+
+# The text a round-trip float was read from. ruamel writes a float back from
+# its value and layout, and truncates digits doing it (5.563696625748313e+16
+# becomes 5.563696625748312e+16), so a float read is written back as it was.
+_FLOAT_SOURCE = "_fmql_source"
+
+
 class _RoundTripConstructor(RoundTripConstructor):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -73,10 +98,14 @@ class _RoundTripConstructor(RoundTripConstructor):
         return self._number_or_date(RoundTripConstructor.construct_yaml_int, node)
 
     def construct_yaml_float(self, node: Any) -> Any:
-        return self._number_or_date(RoundTripConstructor.construct_yaml_float, node)
+        value = self._number_or_date(RoundTripConstructor.construct_yaml_float, node)
+        if isinstance(value, ScalarFloat):
+            setattr(value, _FLOAT_SOURCE, node.value)
+        return value
 
     def construct_yaml_timestamp(self, node: Any, values: Any = None) -> Any:
-        return self._number_or_date(RoundTripConstructor.construct_yaml_timestamp, node)
+        value = self._number_or_date(RoundTripConstructor.construct_yaml_timestamp, node)
+        return _TimeStamp.copy_of(value) if type(value) is TimeStamp else value
 
     def _number_or_date(self, construct: Callable[..., Any], node: Any) -> Any:
         try:
@@ -96,10 +125,19 @@ class _RoundTripRepresenter(RoundTripRepresenter):
     def represent_invalid_scalar(self, data: InvalidScalarText) -> Any:
         return self.represent_scalar(data.tag, str(data), style=data.style)
 
+    def represent_read_float(self, data: ScalarFloat) -> Any:
+        source = getattr(data, _FLOAT_SOURCE, None)
+        if source is None:
+            return self.represent_scalar_float(data)
+        anchor = data.yaml_anchor(any=True)
+        return self.represent_scalar("tag:yaml.org,2002:float", source, anchor=anchor)
+
 
 _RoundTripRepresenter.add_representer(
     InvalidScalarText, _RoundTripRepresenter.represent_invalid_scalar
 )
+_RoundTripRepresenter.add_representer(ScalarFloat, _RoundTripRepresenter.represent_read_float)
+_RoundTripRepresenter.add_representer(_TimeStamp, _RoundTripRepresenter.represent_datetime)
 
 
 def _make_round_trip() -> YAML:
