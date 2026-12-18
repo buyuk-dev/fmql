@@ -193,8 +193,9 @@ fmql search [OPTIONS] QUERY
 
 Options:
   --backend NAME        Backend. Default: grep.
-  -w, --workspace PATH  Workspace root. Default: the current folder. (For scan
-                        backends, or to derive the default index location.)
+  -w, --workspace PATH  Workspace root. Default: the current folder, for scan
+                        backends only. An indexed backend needs --index or an
+                        explicit -w (which derives the default index location).
   --index LOCATION      Explicit index location (for indexed backends).
   -k INT                Max results. Default: 10.
   -f, --format {paths,json,rows}  Default: paths.
