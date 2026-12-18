@@ -12,7 +12,7 @@ help:
 	@echo "  test      - run pytest for every package"
 	@echo "  test-live - run the semantic live tests against a real embedding model"
 	@echo "                (needs FMQL_LIVE_TESTS=1 and FMQL_EMBEDDING_MODEL; see docs/fmql-semantic.md)"
-	@echo "  cov       - run pytest with coverage (fmql: fails under 84%)"
+	@echo "  cov       - run pytest with coverage for fmql (fails under fail_under in its pyproject.toml)"
 	@echo "  release-check PKG=<package> - check that fmql or fmql-semantic is ready to release:"
 	@echo "                CHANGELOG, tag, lint, tests, then build and install it outside the repo"
 	@echo "                (tags, pushes and uploads nothing; see docs/monorepo.md)"
@@ -34,8 +34,7 @@ test-live:
 
 cov:
 	cd packages/fmql && uv run pytest \
-		--cov=fmql --cov-report=term-missing --cov-report=xml \
-		--cov-fail-under=84
+		--cov --cov-report=term-missing --cov-report=xml
 
 release-check:
 	uv run python scripts/release_check.py $(PKG)

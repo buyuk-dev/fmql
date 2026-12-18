@@ -256,7 +256,7 @@ CLI catches these and prints one-line messages to stderr. Full traces only with 
 
 - **Conformance suite** in `fmql/search/conformance.py`, parametrised over a backend instance. Third-party plugins import and run it against themselves. Tests: round-trip, incremental skip, deletion handling, version mismatch detection.
 - **Plugin discovery test** via a synthetic test-only entry point: discovery, load, broken-plugin isolation.
-- **Coverage:** CI (`.github/workflows/ci.yml`) fails `fmql` under 84% and sets no floor for `fmql-semantic` (`--cov-fail-under=0`). `make cov` runs the same 84% gate for `fmql` locally.
+- **Coverage:** CI (`.github/workflows/ci.yml`) and the publish workflows fail `fmql` under 84% and set no floor for `fmql-semantic`. Each floor is `fail_under` under `[tool.coverage.report]` in the package's `pyproject.toml`, which every coverage run reads: `make cov` runs the same 84% gate for `fmql` locally.
 
 The Migration, Implementation checklist and Open questions sections below are the record of the 0.2.0 work, released as `core-v0.2.0`. They are kept as written then, not as work still to do; where they differ from the code, the code wins (the CLI landed in `fmql/cli/cmd_index.py`, and 0.2.0 renamed the `text` backend to `grep` with no alias).
 

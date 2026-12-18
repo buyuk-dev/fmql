@@ -52,5 +52,6 @@ source = ["src/fmql_semantic"]
 branch = true
 
 [tool.coverage.report]
+fail_under = 0
 show_missing = true
 skip_covered = false

@@ -11,6 +11,14 @@ jobs:
       version: ${{ steps.extract.outputs.version }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0  # the default fetches only the tagged commit, too little to tell whether main holds it
+      - name: Verify the tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Tagged commit $(git rev-parse HEAD) is not on main"
+            exit 1
+          fi
       - name: Extract tag version and verify against pyproject
         id: extract
         run: |
@@ -24,8 +32,18 @@ jobs:
           fi
           echo "Verified: publishing fmql-semantic $tag_version"
 
-  build:
+  check:
     needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Lint and test (fmql-semantic)
+        uses: ./.github/actions/check-package
+        with:
+          package: fmql-semantic
+
+  build:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1

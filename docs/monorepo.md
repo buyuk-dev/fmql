@@ -38,7 +38,7 @@ Git tags encode which package is being released: `core-v0.2.0`, `semantic-v0.1.0
 
 ## Release flow
 
-CI is tag-driven. A push of `core-v*` publishes the core package to PyPI (`.github/workflows/publish-core.yml`). A push of `semantic-v*` publishes the semantic package (`publish-semantic.yml`). Other packages are untouched. Each workflow first checks that the tag's version matches the package's `pyproject.toml`.
+CI is tag-driven. A push of `core-v*` publishes the core package to PyPI (`.github/workflows/publish-core.yml`). A push of `semantic-v*` publishes the semantic package (`publish-semantic.yml`). Other packages are untouched. Each workflow first checks that the tagged commit is on `main` and that the tag's version matches the package's `pyproject.toml`. It then runs the lint and tests that CI runs for its package (the `.github/actions/check-package` action, which `ci.yml` uses too), and builds and publishes only when all of these pass.
 
 Each release is independent. No forced cross-package version bumps.
 

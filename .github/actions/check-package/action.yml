@@ -1,0 +1,30 @@
+name: Check package
+description: Lint and test one package, as CI does. The caller checks out the repository first.
+
+inputs:
+  package:
+    description: Package folder under packages/, such as fmql or fmql-semantic
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install uv
+      uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+      with:
+        python-version: "3.11"
+        enable-cache: true
+    - name: Sync workspace
+      shell: bash
+      run: uv sync --group dev
+    - name: Lint (${{ inputs.package }})
+      shell: bash
+      run: |
+        uv run ruff check packages/${{ inputs.package }}/src packages/${{ inputs.package }}/tests
+        uv run black --check packages/${{ inputs.package }}/src packages/${{ inputs.package }}/tests
+    # What coverage measures and the percentage below which it fails come from
+    # [tool.coverage] in the package's pyproject.toml (source, fail_under).
+    - name: Test with coverage (${{ inputs.package }})
+      shell: bash
+      working-directory: packages/${{ inputs.package }}
+      run: uv run pytest --cov --cov-report=term-missing --cov-report=xml:coverage.xml
