@@ -21,6 +21,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 BACKEND_GROUP = "fmql.search_index"
+# Runs the command after it with the variables GitHub Actions sets in every job. The tests
+# run with it: Typer, for one, styles help when GITHUB_ACTIONS is set, so a test can fail
+# only on CI, and then it fails the check too (ADR 0037).
+AS_ON_CI = ["env", "CI=true", "GITHUB_ACTIONS=true"]
 
 
 class CheckFailed(Exception):
@@ -154,8 +158,8 @@ def release_check(package: Package, repo: Path, workdir: Path) -> str:
     check_no_tag(repo, tag)
     step("lint")
     run("lint", ["make", "lint"], repo)
-    step("tests")
-    run("tests", ["make", "test"], repo)
+    step("tests, with CI and GITHUB_ACTIONS set as GitHub Actions sets them")
+    run("tests", [*AS_ON_CI, "make", "test"], repo)
 
     # A plugin installed alone would pull fmql from PyPI: install it with this clone's fmql.
     wheels = []

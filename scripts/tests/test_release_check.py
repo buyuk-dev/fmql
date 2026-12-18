@@ -184,7 +184,7 @@ def test_unknown_package_is_refused():
     "fail, command",
     [
         ("lint", ["make", "lint"]),
-        ("tests", ["make", "test"]),
+        ("tests", ["env", "CI=true", "GITHUB_ACTIONS=true", "make", "test"]),
         ("build of fmql-semantic", ["uv", "build"]),
         ("install of", ["uv", "pip", "install"]),
     ],
@@ -197,6 +197,23 @@ def test_check_stops_at_the_first_failure_and_says_what_failed(
     with pytest.raises(CheckFailed, match=f"^{fail}"):
         rc.release_check(SEMANTIC, make_repo(tmp_path / "repo"), tmp_path / "work")
     assert fake.calls[-1][: len(command)] == command
+
+
+@pytest.mark.parametrize("package", [CORE, SEMANTIC])
+def test_tests_run_with_the_variables_github_actions_sets(tmp_path, monkeypatch, package):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    fake = FakeRun(package)
+    monkeypatch.setattr(rc, "run", fake)
+    rc.release_check(package, make_repo(tmp_path / "repo"), tmp_path / "work")
+
+    tests = next(cmd for cmd in fake.calls if cmd[-2:] == ["make", "test"])
+    # Run what comes before `make test` with a command that shows the two variables.
+    show = "import os; print(os.environ.get('CI'), os.environ.get('GITHUB_ACTIONS'))"
+    shown = subprocess.run(
+        [*tests[:-2], sys.executable, "-c", show], capture_output=True, text=True, check=True
+    )
+    assert shown.stdout.split() == ["true", "true"]
 
 
 def test_semantic_check_builds_outside_the_repo_and_installs_this_clones_fmql(
