@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0029'
 title: 'Test fmql index, when it builds and when it fails'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, tests, cli]
 batch: cli
