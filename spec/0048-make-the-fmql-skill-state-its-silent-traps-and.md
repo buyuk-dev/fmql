@@ -1,0 +1,32 @@
+---
+id: '0048'
+title: Make the fmql skill state its silent traps and test its Python section
+status: todo
+priority: 2
+tags:
+  - tech-debt
+from: 0009-make-one-fmql-agent-skill-with-semantic-search-in-a-reference-file
+created: 2026-12-18
+updated: 2026-12-18
+depends_on: []
+ac:
+  - id: ac-1
+    text: 'Skill leaves out silent traps that --help does not cover (packages/fmql/skills/fmql/SKILL.md:103). What is wrong: Neither the old skill nor the new one says that: `<>` and `NOT IN` match files that lack the field; `+=` with a list value appends it as one nested element (`[a, [p, q]]`); the grep backend ignores case and has `case_sensitive` and `regex` --option keys; `t.id` reads the frontmatter `id`, while `_id` and `_path` always give the path; body wikilinks become `mentions` and `embeds` links; `fmql search` keeps 10 hits by default, so the pipe at line 109 edits at most 10 files; dense_only and sparse_only cannot be combined; api_base and api_key are also sent to the reranker. Why it matters: Each one gives a wrong or partial result without an error, which is the kind of knowledge the skill exists to hold. What to do: SKILL.md and semantic.md state each of these in a sentence where it applies.'
+    state: open
+  - id: ac-2
+    text: "Skill test does not check the Python section (packages/fmql/tests/test_skill.py:28). What is wrong: The test reads only bash fences and inline fmql commands, so the Python example and the `where` op list at SKILL.md:143 are never checked; the list already leaves out `not`, an alias of `ne`. Why it matters: The task's goal is that nothing the skill shows can drift again, and the Python section can. What to do: The test runs the Python block against a small workspace and asserts that the op list equals the ops the filters module accepts."
+    state: open
+description: Each trap gives a wrong or partial result with no error. The skill test also skips the Python example, where the where-op list already omits `not`.
+---
+
+# Make the fmql skill state its silent traps and test its Python section
+
+## Goal
+
+Pay off the tech debt the review of 0009-make-one-fmql-agent-skill-with-semantic-search-in-a-reference-file left when it landed: the findings that were not fixed in its run (ADR 0061). Each is a criterion here.
+
+## Notes
+
+- ac-1: review-7 of `reviews/0009.md`; the reviewer answered yes to: own-code.
+- ac-2: review-8 of `reviews/0009.md`; the reviewer answered yes to: own-code.
+- Filed by the harness, when the task landed.

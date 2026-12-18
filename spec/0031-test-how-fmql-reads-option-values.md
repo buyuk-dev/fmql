@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0031'
 title: 'Test how fmql reads --option values'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, tests, cli]
 batch: cli

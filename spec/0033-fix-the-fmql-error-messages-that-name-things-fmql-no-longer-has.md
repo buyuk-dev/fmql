@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0033'
 title: 'Fix the fmql error messages that name things fmql no longer has'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, cli]
 batch: cli

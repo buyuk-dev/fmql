@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0032'
 title: 'Test fmql update --diagnose, subgraph with several --follow, an unloadable backend and FMQL_DEBUG'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, tests, cli]
 batch: cli
