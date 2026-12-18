@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0023'
 title: 'Test that fmql update --resolver applies when WORKSPACE.md sets no resolver'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, tests]
 batch: workspace
