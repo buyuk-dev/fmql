@@ -27,6 +27,7 @@ architecture: .wanda/architecture/
   - docs/decisions/ — ADRs, `NNNN-<slug>.md`
   - docs/changelog/ — archived `STATUS.md` reports of finished tasks
 - examples/ — `vault_1/` sample vault, and `viewer.html` graph viewer (component viewer)
+- .github/actions/ — `check-package`, the composite action that `ci.yml` and the publish workflows use to run the package checks
 - .github/workflows/ — CI (`ci.yml`) and tag-driven PyPI publishing (`publish-core.yml`, `publish-semantic.yml`)
 - scripts/ — repository tooling: `release_check.py` behind `make release-check`, with its tests in `scripts/tests/`
 - spec/ — Wanda IDE task folder: draft specs filed by onboarding (`NNNN-<slug>.md`)

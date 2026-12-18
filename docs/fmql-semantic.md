@@ -99,13 +99,13 @@ An index is pinned to the embedding model that built it. Building against an exi
 
 Default mode: hybrid.
 
-1. **Dense retrieval**: embed the query, nearest-neighbour search in `sqlite-vec` by L2 distance (its default metric, not cosine), return top `fetch_k`.
-2. **Sparse retrieval**: split the query into words, quote each and join them with `OR`, BM25 search in FTS5, return top `fetch_k`. A query with no words returns nothing.
+1. **Dense retrieval**: embed the query, nearest-neighbour search in `sqlite-vec` by L2 distance (its default metric, not cosine), return top `fetch_k`, at most 4096: sqlite-vec limits a nearest-neighbour search to 4096 candidates, so a larger `fetch_k` is reduced to 4096.
+2. **Sparse retrieval**: split the query into words, quote each and join them with `OR`, BM25 search in FTS5, return top `fetch_k`. Sparse search has no such cap. A query with no words returns nothing.
 3. **RRF fusion**: combine the two ranked lists, `k_rrf = 60`; each list adds `1 / (60 + rank)` for a 1-based rank.
 4. **Rerank (optional)**: if `reranker_model` is set and `no_rerank` is not, send the top `reranker_top_n` fused candidates through LiteLLM rerank, re-sort by rerank score. Only those candidates are returned.
 5. Truncate to `k`, return.
 
-Defaults: `fetch_k = max(k * 4, 50)` per retriever (override with `--option fetch_k=N`), `reranker_top_n = 50` (`FMQL_RERANKER_TOP_N`).
+Defaults: `fetch_k = max(k * 4, 50)` per retriever (override with `--option fetch_k=N`), `reranker_top_n = 50` (`FMQL_RERANKER_TOP_N`). A dense `fetch_k` above 4096 is capped at 4096.
 
 ### Mode overrides
 

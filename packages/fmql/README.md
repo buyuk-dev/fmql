@@ -200,7 +200,7 @@ Values: quoted strings (`"active"`), numbers (`42`, `3.14`), booleans (`true`, `
 
 `null` matches packets where the field is absent **or** explicitly set to YAML `null`/`~` — the same equivalence class as `IS NULL`. `t.f != null` and `t.f IS NOT NULL` are the inverse: they match only packets where the field is present and non-null. Inside `IN [...]` lists, `null` works the same way: `t.f IN [null, "x"]` matches packets where the field is absent, explicitly null, or equal to `"x"`.
 
-Cypher in fmql has no date value. A date field, such as `due: 2026-12-01`, can be compared only with a relative date that has a `d` or `w` offset, such as `today+0d`. `2026-05-01` does not parse, and a quoted `"2026-05-01"` is a string that never equals a date.
+Cypher in fmql has no date literal. A date field, such as `due: 2026-12-01`, can be compared only with `today`, `yesterday` or `tomorrow` with a `d` or `w` offset, such as `today+0d`. `now`, or an `s`, `m` or `h` offset, gives a date and time, so `t.due < now+1d` is not a date comparison and matches nothing. `2026-05-01` does not parse, and a quoted `"2026-05-01"` is a string that never equals a date.
 
 ```bash
 fmql query 'MATCH (t) WHERE t.status = "active" AND t.priority > 2 RETURN t' -w ./project

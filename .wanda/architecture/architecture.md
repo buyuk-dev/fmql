@@ -374,7 +374,7 @@ Open `examples/viewer.html` in a browser, then pick or drop a `.cyjs`/`.json` fi
 
 ### `semantic`
 
-- **`semantic` → `fmql` (core): what the plugin imports.** The declared dependency is `fmql>=0.2`, and during development it resolves to the workspace copy. The plugin uses:
+- **`semantic` → `fmql` (core): what the plugin imports.** The declared dependency is `fmql>=0.3.0`, and during development it resolves to the workspace copy. The plugin uses:
   - `fmql.__version__`;
   - `fmql.packet.Packet` (`id`, `body`, `as_plain()`);
   - `fmql.workspace.Workspace` (`root`);
@@ -590,7 +590,7 @@ These facts were found while reading. The code is what holds.
 
 ## What could not be determined
 
-- **Compatibility with older `fmql` versions.** `fmql-semantic` declares `fmql>=0.2`, but it is only ever built and tested against the workspace copy (0.3.0). Whether it works with an older `fmql` from PyPI is not tested anywhere.
+- **Compatibility with older `fmql` versions.** `fmql-semantic` declares `fmql>=0.3.0`, but its suite runs against the workspace copy (0.3.0 plus later commits). `test_fmql_names.py` checks the names the plugin imports against those in 0.3.0, but the released fmql from PyPI is never run against the suite.
 - **Real providers.** Nothing in the repository talks to a real embedding or rerank provider. The tests use fakes, so the shapes of real LiteLLM responses are trusted, not checked.
 - **Windows and Python 3.12/3.13.** Nothing runs on Windows. Behaviour there (the `/dev/tty` prompt, path handling) is unknown. 3.12 and 3.13 are covered in `stack.md`.
 - **GitHub settings.** Branch protection, tag rules, labels and the `pypi` environment are configured on GitHub, not in the repository.

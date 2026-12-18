@@ -234,7 +234,7 @@ Each item below is a part of the interface or a contract in `architecture.md` th
   - The sqlite-vec extension not being loaded on a sparse-only query.
 - **Interface, `progress.py`:** the optional tqdm progress bar, and its no-op when tqdm is missing.
 - **Interface, `fmql index --backend semantic` and `fmql search --backend semantic`:** the plugin is only ever called directly; no test drives it through the `fmql` CLI.
-- **Contract "`semantic` → `fmql` (core)":** compatibility with the declared `fmql>=0.2`. The suite runs only against the workspace copy (0.3.0).
+- **Contract "`semantic` → `fmql` (core)":** compatibility with the declared `fmql>=0.3.0`. The suite runs against the workspace copy (0.3.0 plus later commits). `test_fmql_names.py` checks that the names the plugin imports from `fmql` exist in 0.3.0, but nothing runs the suite on the released fmql.
 
 ### `viewer`
 

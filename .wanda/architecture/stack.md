@@ -53,7 +53,7 @@ Versions are given as declared in the manifests, with the resolved version from 
 
 ### `fmql-semantic` (plugin): `packages/fmql-semantic/pyproject.toml`
 
-- **fmql >=0.2**: during development it resolves to the workspace copy (`[tool.uv.sources] fmql = { workspace = true }`).
+- **fmql >=0.3.0**: during development it resolves to the workspace copy (`[tool.uv.sources] fmql = { workspace = true }`).
 - **litellm >=1.40** (1.83.0): embedding and rerank calls (`litellm.aembedding`, `litellm.arerank`), and through them any provider LiteLLM supports.
 - **apsw >=3.42** (3.53.1.0): all SQLite access goes through a narrow shim that mimics stdlib `sqlite3`, `packages/fmql-semantic/src/fmql_semantic/_sqlite.py`. The shim begins a transaction lazily on the first data-changing statement; ADR `docs/decisions/0020-sqlite-shim-lazy-begin-on-dml.md` explains why.
 - **sqlite-vec >=0.1.6** (0.1.9): the vector-search SQLite extension. Sparse retrieval uses SQLite FTS5 (BM25). Storage code is in `packages/fmql-semantic/src/fmql_semantic/storage/`.

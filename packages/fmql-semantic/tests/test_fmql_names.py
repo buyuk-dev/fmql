@@ -12,6 +12,17 @@ from fmql.errors import FmqlError
 
 PACKAGE_DIR = Path(fmql_semantic.__file__).parent
 
+# What `fmql>=0.3.0` (tag `core-v0.3.0`) defines, for the names the plugin may import from it.
+# Add a name only if the first fmql release the plugin declares has it (ADR 0029).
+NAMES_IN_FMQL_0_3_0 = {
+    "fmql": {"__version__"},
+    "fmql.errors": {"FmqlError"},
+    "fmql.packet": {"Packet"},
+    "fmql.search.errors": {"BackendUnavailableError", "IndexVersionError"},
+    "fmql.search.types": {"BackendInfo", "IndexStats", "SearchHit"},
+    "fmql.workspace": {"Workspace"},
+}
+
 
 def _plugin_modules() -> list[tuple[Path, ast.Module]]:
     return [
@@ -25,16 +36,19 @@ def _module_name(path: Path) -> str:
     return ".".join(relative.parts).removesuffix(".__init__")
 
 
-def test_every_name_the_plugin_imports_from_fmql_exists_in_the_installed_fmql():
+def _names_imported_from_fmql() -> list[tuple[str, str]]:
     imported: list[tuple[str, str]] = []
     for _, tree in _plugin_modules():
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "fmql":
                 imported.extend((node.module, alias.name) for alias in node.names)
-
     assert ("fmql.workspace", "Workspace") in imported  # the scan found something
+    return imported
+
+
+def test_every_name_the_plugin_imports_from_fmql_exists_in_the_installed_fmql():
     missing = []
-    for module_name, name in imported:
+    for module_name, name in _names_imported_from_fmql():
         module = importlib.import_module(module_name)
         if not hasattr(module, name):
             try:
@@ -42,6 +56,16 @@ def test_every_name_the_plugin_imports_from_fmql_exists_in_the_installed_fmql():
             except ImportError:
                 missing.append(f"{module_name}.{name}")
     assert missing == []
+
+
+def test_every_name_the_plugin_imports_from_fmql_exists_in_fmql_0_3_0():
+    """The installed fmql is the workspace copy, newer than the declared floor `fmql>=0.3.0`."""
+    newer = [
+        f"{module_name}.{name}"
+        for module_name, name in _names_imported_from_fmql()
+        if name not in NAMES_IN_FMQL_0_3_0.get(module_name, set())
+    ]
+    assert newer == [], "declare the first fmql release that has these names, or stop using them"
 
 
 def test_every_error_the_plugin_raises_is_an_fmql_error():

@@ -29,7 +29,7 @@ The released packages run wherever a user installs them, with Python ≥ 3.11. B
 - **Install commands**, as the READMEs (`packages/fmql/README.md`, `packages/fmql-semantic/README.md`) give them:
   ```bash
   pip install fmql
-  pip install fmql-semantic          # pulls fmql>=0.2 from PyPI
+  pip install fmql-semantic          # pulls fmql>=0.3.0 from PyPI
   pipx install fmql
   pipx inject fmql fmql-semantic     # a plugin must live in fmql's own environment
   ```
@@ -55,7 +55,7 @@ The released packages run wherever a user installs them, with Python ≥ 3.11. B
   - `https://raw.githubusercontent.com/buyuk-dev/fmql/main/packages/fmql/docs/hero.gif`, which is the file on GitHub's `main` branch, not a copy in the package;
   - badges from `img.shields.io`;
   - the CI badge `https://github.com/buyuk-dev/fmql/actions/workflows/ci.yml/badge.svg`.
-- `fmql-semantic`'s published metadata depends on `fmql>=0.2` from PyPI. The workspace link `[tool.uv.sources] fmql = { workspace = true }` in `packages/fmql-semantic/pyproject.toml` is read only by uv, so it is not in the built package.
+- `fmql-semantic`'s published metadata depends on `fmql>=0.3.0` from PyPI. The workspace link `[tool.uv.sources] fmql = { workspace = true }` in `packages/fmql-semantic/pyproject.toml` is read only by uv, so it is not in the built package.
 
 ### GitHub (source, CI, publishing)
 
