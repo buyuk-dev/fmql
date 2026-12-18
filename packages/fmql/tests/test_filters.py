@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
+import pytest
 from ruamel.yaml.comments import CommentedMap
 
 from fmql.filters import Predicate, match, parse_kwargs
@@ -130,3 +131,31 @@ def test_bool_not_treated_as_int():
     assert not _match({"flag": True}, flag__gt=0)
     assert _match({"flag": True}, flag__eq=True)
     assert not _match({"flag": 1}, flag__eq=True)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [3, 2.5, "beta", date(2026, 4, 10), datetime(2026, 4, 10, 9, 30)],
+)
+def test_value_equal_to_bound_matches_gte_and_lte(value):
+    assert _match({"v": value}, v__gte=value)
+    assert _match({"v": value}, v__lte=value)
+
+
+@pytest.mark.parametrize(
+    "frontmatter, bound",
+    [
+        ({"v": "3"}, 3),
+        ({"v": True}, 1),
+        ({"v": 1}, True),
+        ({"v": [3]}, 3),
+        ({"v": {"n": 3}}, 3),
+        ({"v": None}, 3),
+        ({"v": date(2026, 4, 10)}, "2026-04-10"),
+        ({"v": datetime(2026, 4, 10, 0, 0)}, date(2026, 4, 10)),
+        ({}, 3),
+    ],
+)
+def test_other_type_or_missing_matches_neither_gte_nor_lte(frontmatter, bound):
+    assert not _match(frontmatter, v__gte=bound)
+    assert not _match(frontmatter, v__lte=bound)

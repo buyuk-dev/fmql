@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import pytest
 
+from fmql.filters import parse_kwargs
 from fmql.ordering import OrderKey
-from fmql.query import Query
+from fmql.query import AndNode, NotNode, OrNode, PredNode, Query
 from fmql.resolvers import UuidResolver
 
 
@@ -141,3 +142,70 @@ def test_order_by_multi_key_accumulates(make_workspace):
 def test_order_key_validates_nulls():
     with pytest.raises(ValueError):
         OrderKey(field="x", nulls="bogus")
+
+
+# ---------- expression trees, several sort keys, `not` ----------
+
+
+def _pred(**kwargs) -> PredNode:
+    (predicate,) = parse_kwargs(kwargs)
+    return PredNode(predicate)
+
+
+def test_where_expr_joins_and_or_not(make_workspace):
+    ws = make_workspace(
+        {
+            "a.md": {"frontmatter": {"kind": "bug", "severity": 3, "status": "open"}},
+            "b.md": {
+                "frontmatter": {
+                    "kind": "bug",
+                    "severity": 1,
+                    "labels": ["urgent"],
+                    "status": "open",
+                }
+            },
+            "c.md": {"frontmatter": {"kind": "bug", "severity": 5, "status": "closed"}},
+            "d.md": {"frontmatter": {"kind": "feature", "severity": 4, "status": "open"}},
+            "e.md": {"frontmatter": {"kind": "bug", "severity": 1, "status": "open"}},
+        }
+    )
+    # kind == bug AND (severity >= 3 OR labels contains urgent) AND NOT status == closed
+    expr = AndNode(
+        (
+            _pred(kind="bug"),
+            OrNode((_pred(severity__gte=3), _pred(labels__contains="urgent"))),
+            NotNode(_pred(status="closed")),
+        )
+    )
+    # a: every branch holds; b: only through the or's second branch.
+    # c is dropped by not, d by and, e by or.
+    assert Query(ws).where_expr(expr).ids() == ["a.md", "b.md"]
+
+
+def test_order_by_two_keys_desc_with_nulls_last(make_workspace):
+    ws = make_workspace(
+        {
+            "a.md": {"frontmatter": {"status": "open", "priority": 2}},
+            "b.md": {"frontmatter": {"status": "open"}},
+            "c.md": {"frontmatter": {"status": "open", "priority": 5}},
+            "d.md": {"frontmatter": {"status": "done", "priority": 1}},
+            "e.md": {"frontmatter": {"status": "done"}},
+        }
+    )
+    q = Query(ws).order_by("status").order_by("priority", desc=True, nulls="last")
+    # By status, then by priority from high to low, with no priority after the rest.
+    assert q.ids() == ["d.md", "e.md", "c.md", "a.md", "b.md"]
+
+
+def test_not_matches_same_documents_as_ne(make_workspace):
+    ws = make_workspace(
+        {
+            "a.md": {"frontmatter": {"status": "open"}},
+            "b.md": {"frontmatter": {"status": "done"}},
+            "c.md": {"frontmatter": {"owner": "alice"}},
+        }
+    )
+    not_ids = Query(ws).where(status__not="done").ids()
+    assert not_ids == Query(ws).where(status__ne="done").ids()
+    # c.md has no status: neither `not` nor `ne` matches it.
+    assert not_ids == ["a.md"]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -124,9 +125,19 @@ def test_query_search_indexed_without_location_raises(tmp_path: Path, monkeypatc
     registry.clear_cache()
 
 
-def test_query_search_indexed_with_default_location(tmp_path: Path, monkeypatch):
-    ws = _make_ws(tmp_path)
-    seen: dict = {}
+# ---------- how a query uses an indexed search ----------
+
+
+@pytest.fixture
+def fake_index(monkeypatch) -> SimpleNamespace:
+    """Register an indexed backend, "fake-indexed", that returns `record.hits`.
+
+    It records the location and `k` of each query, and how often it was asked
+    for its default location.
+    """
+    from fmql.search import BackendInfo, registry
+
+    record = SimpleNamespace(hits=[], queries=[], default_asked=0)
 
     class _FakeIndexed:
         name = "fake-indexed"
@@ -135,25 +146,75 @@ def test_query_search_indexed_with_default_location(tmp_path: Path, monkeypatch)
             return location
 
         def default_location(self, workspace):
+            record.default_asked += 1
             return str(workspace.root / ".fmql/fake")
 
         def build(self, packets, location, *, options=None):
             raise AssertionError("unexpected")
 
         def query(self, text, location, *, k=10, options=None):
-            seen["location"] = location
-            seen["k"] = k
-            return [SearchHit(packet_id="a.md", score=0.5)]
+            record.queries.append({"location": location, "k": k})
+            return list(record.hits)
 
         def info(self, location=None):
-            from fmql.search import BackendInfo
-
             return BackendInfo(name=self.name, version="0", kind="indexed")
 
-    from fmql.search import registry
-
     monkeypatch.setattr(registry, "_cache", {"fake-indexed": _FakeIndexed})
+    return record
+
+
+def test_query_search_indexed_with_default_location(tmp_path: Path, fake_index):
+    ws = _make_ws(tmp_path)
+    fake_index.hits = [SearchHit(packet_id="a.md", score=0.5)]
+
     ids = Query(ws).search("x", index="fake-indexed").ids()
+
     assert ids == ["a.md"]
-    assert seen["location"].endswith(".fmql/fake")
-    registry.clear_cache()
+    assert [q["location"].endswith(".fmql/fake") for q in fake_index.queries] == [True]
+    assert fake_index.default_asked == 1
+
+
+def test_query_search_passes_given_location(tmp_path: Path, fake_index):
+    ws = _make_ws(tmp_path)
+    fake_index.hits = [SearchHit(packet_id="b.md", score=0.5)]
+
+    ids = Query(ws).search("x", index="fake-indexed", location="/elsewhere/index").ids()
+
+    assert ids == ["b.md"]
+    assert [q["location"] for q in fake_index.queries] == ["/elsewhere/index"]
+    assert fake_index.default_asked == 0
+
+
+def test_query_search_asks_for_one_hit_per_document(tmp_path: Path, fake_index):
+    ws = _make_ws(tmp_path)
+
+    Query(ws).search("x", index="fake-indexed", location="idx").ids()
+
+    assert [q["k"] for q in fake_index.queries] == [3]
+
+
+def test_query_search_asks_for_one_hit_on_empty_workspace(tmp_path: Path, fake_index):
+    ws = Workspace(tmp_path)
+
+    assert Query(ws).search("x", index="fake-indexed", location="idx").ids() == []
+    assert [q["k"] for q in fake_index.queries] == [1]
+
+
+def test_query_search_returns_hits_in_document_order(tmp_path: Path, fake_index):
+    ws = _make_ws(tmp_path)
+    fake_index.hits = [
+        SearchHit(packet_id="c.md", score=0.9),
+        SearchHit(packet_id="a.md", score=0.2),
+    ]
+
+    assert Query(ws).search("x", index="fake-indexed", location="idx").ids() == ["a.md", "c.md"]
+
+
+def test_query_search_drops_hit_for_unknown_document(tmp_path: Path, fake_index):
+    ws = _make_ws(tmp_path)
+    fake_index.hits = [
+        SearchHit(packet_id="ghost.md", score=0.9),
+        SearchHit(packet_id="b.md", score=0.5),
+    ]
+
+    assert Query(ws).search("x", index="fake-indexed", location="idx").ids() == ["b.md"]
