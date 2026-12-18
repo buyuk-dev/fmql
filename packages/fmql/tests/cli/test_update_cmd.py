@@ -234,3 +234,32 @@ def test_query_with_set_accepts_fast(tmp_path: Path):
     )
     assert result.exit_code == 0, (result.output, result.stderr)
     assert path.read_text(encoding="utf-8") == "---\nstatus: done\ntags:\n- x\n---\nbody\n"
+
+
+def _write_uuid_links(root: Path) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "WORKSPACE.md").write_text("---\nfmql: {}\n---\n", encoding="utf-8")
+    (root / "a.md").write_text("---\nuuid: aaa\n---\n", encoding="utf-8")
+    (root / "b.md").write_text("---\nuuid: bbb\nparent: aaa\n---\n", encoding="utf-8")
+
+
+_MARK_PARENT = "MATCH (b)-[:parent]->(a) SET a.seen = true"
+
+
+def test_update_resolver_applies_when_workspace_sets_none(tmp_path: Path):
+    _write_uuid_links(tmp_path)
+    result = CliRunner().invoke(
+        app, ["update", _MARK_PARENT, "-w", str(tmp_path), "--resolver", "uuid", "--dry-run"]
+    )
+    assert result.exit_code == 0, (result.output, result.stderr)
+    assert "+++ b/a.md" in result.stdout
+    assert "+seen: true\n" in result.stdout
+    assert "1 changed" in result.stderr
+
+
+def test_update_without_resolver_does_not_follow_uuid_links(tmp_path: Path):
+    _write_uuid_links(tmp_path)
+    result = CliRunner().invoke(app, ["update", _MARK_PARENT, "-w", str(tmp_path), "--dry-run"])
+    assert result.exit_code == 0, (result.output, result.stderr)
+    assert "+seen" not in result.stdout
+    assert "0 changed" in result.stderr

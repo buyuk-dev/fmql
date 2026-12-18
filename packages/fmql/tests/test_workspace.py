@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from fmql.errors import ParseError
+from fmql.query import Query
 from fmql.workspace import Workspace
 
 
@@ -114,3 +115,14 @@ def test_rescan(make_workspace, tmp_path: Path):
 def test_missing_root_raises(tmp_path: Path):
     with pytest.raises(FileNotFoundError):
         Workspace(tmp_path / "does-not-exist")
+
+
+def test_scan_includes_files_in_hidden_folders(make_workspace):
+    ws = make_workspace(
+        {
+            "a.md": {"frontmatter": {"x": 1}},
+            ".x/y.md": {"frontmatter": {"y": 2}},
+        }
+    )
+    assert set(ws.packets) == {"a.md", ".x/y.md"}
+    assert set(Query(ws).all().ids()) == {"a.md", ".x/y.md"}
