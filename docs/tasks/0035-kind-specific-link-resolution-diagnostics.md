@@ -22,7 +22,7 @@ That sentence is correct but uninformative — it conflates four genuinely diffe
 
 1. **Genuine typo or missing file.** The author wrote a path that just doesn't exist (`./path/note.md` placeholder in a draft).
 2. **Walks above workspace root.** A `..`-prefixed path that pops past the workspace top (`../../../../../Projects/imouse/...` from a vault file). The file the author meant exists, just outside the workspace.
-3. **Absolute path outside workspace.** A leading-`/` path that doesn't fall under workspace root (`/Users/michal/Projects/imouse/common/runtime.py` from a vault file). Same root issue as 2, different syntax.
+3. **Absolute path outside workspace.** A leading-`/` path that doesn't fall under workspace root (`/home/me/projects/app/runtime.py` from a vault file). Same root issue as 2, different syntax.
 4. **Would resolve workspace-rooted, doesn't resolve source-relative.** The most common authoring mistake: the author wrote `[x](competition/reports/foo.md)` *from* `business/competition/landscape.md`, intending workspace-rooted semantics. Source-relative gives `business/competition/competition/reports/foo.md` (doubled). Workspace-rooted lookup of the same string would succeed. This is fixable with a one-character edit (`competition/...` → `/business/competition/...`).
 
 Running `--diagnose` on a real vault produces dozens of warnings mixing all four kinds, with nothing to triage. A user reading the output can't tell which warnings are "fix your link," which are "your link points outside the workspace by design," and which are "you wrote a non-portable link that needs a leading `/`."
