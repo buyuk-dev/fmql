@@ -1,8 +1,9 @@
 """Check that a package is ready to release: ``make release-check PKG=<package>``.
 
 The checks run in order and stop at the first failure, saying what failed. The package
-is built in a temporary folder outside the repository and its wheel installed into a
-fresh virtual environment there, the way a user installs it. Nothing is tagged, pushed
+is built in a temporary folder outside the repository, its sdist and wheel checked with the
+twine of the upload action, and its wheel installed into a fresh virtual environment there,
+the way a user installs it. Nothing is tagged, pushed
 or uploaded: when every check passes, the commands a person runs to release are printed.
 """
 
@@ -25,6 +26,9 @@ BACKEND_GROUP = "fmql.search_index"
 # run with it: Typer, for one, styles help when GITHUB_ACTIONS is set, so a test can fail
 # only on CI, and then it fails the check too (ADR 0037).
 AS_ON_CI = ["env", "CI=true", "GITHUB_ACTIONS=true"]
+# The twine the publish workflows' upload action runs: pypa/gh-action-pypi-publish v1.14.3
+# (ADR 0041). Raise it together with the action's pin in .github/workflows/publish-*.yml.
+TWINE_VERSION = "7.0.0"
 
 
 class CheckFailed(Exception):
@@ -105,6 +109,12 @@ def check_wheel(wheel: Path, package: Package) -> None:
         raise CheckFailed(f"{wheel.name} has no '{package.backend}' entry point in {BACKEND_GROUP}")
 
 
+def check_metadata(package: Package, dists: Path) -> None:
+    """Fail unless the twine of the upload action accepts the sdist and wheel in `dists`."""
+    cmd = ["uvx", "--from", f"twine=={TWINE_VERSION}", "twine", "check", "--strict"]
+    run(f"twine check of {package.name}", [*cmd, *map(str, sorted(dists.iterdir()))], dists)
+
+
 def install(wheels: list[Path], venv: Path) -> None:
     """Install the wheels, with their dependencies, into a fresh virtual environment."""
     cwd = venv.parent
@@ -167,6 +177,7 @@ def release_check(package: Package, repo: Path, workdir: Path) -> str:
         step(f"build {built.name} in {workdir}")
         wheel = build(built, repo, workdir / "dist" / built.name)
         check_wheel(wheel, built)
+        check_metadata(built, wheel.parent)
         wheels.append(wheel)
 
     step("install into a fresh virtual environment")

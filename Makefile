@@ -15,7 +15,7 @@ help:
 	@echo "  cov       - run pytest with coverage for fmql (fails under fail_under in its pyproject.toml)"
 	@echo "  release-check PKG=<package> - check that fmql or fmql-semantic is ready to release:"
 	@echo "                CHANGELOG, tag, lint, tests as CI runs them, then build and install it"
-	@echo "                outside the repo"
+	@echo "                on it and install it outside the repo"
 	@echo "                (tags, pushes and uploads nothing; see docs/monorepo.md)"
 
 format:
