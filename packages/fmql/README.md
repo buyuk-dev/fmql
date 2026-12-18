@@ -141,7 +141,7 @@ Common flags:
 - `--format {raw,cytoscape}` — output shape for `subgraph` (default `raw`).
 - `--search QUERY`, `--index NAME`, `--index-location LOCATION` — pluggable search stage on `query` (backend default: `grep`).
 - `--limit N` — on `query`: cap output rows. With an in-query `LIMIT`, the more restrictive cap wins.
-- `--diagnose` — on `query`: emit stderr `warning:` lines for reference values the active resolver could not match. Off by default; costs one extra workspace scan per relationship field. Enable globally for a workspace via `fmql.diagnose: true` in `WORKSPACE.md`. `subgraph` emits the same warnings unconditionally (no flag — edge traversal is its whole purpose).
+- `--diagnose` — on `query`: emit stderr `warning:` lines for reference values the active resolver could not match, or (the `key` resolver) matched in more than one document. Off by default; costs one extra workspace scan per relationship field. Enable globally for a workspace via `fmql.diagnose: true` in `WORKSPACE.md`. `subgraph` emits the same warnings unconditionally (no flag — edge traversal is its whole purpose).
 - `--dry-run`, `--yes` — preview or auto-confirm on `query` / `update` when the query has a `SET` or `REMOVE`.
 - `--fast` — on every command that reads or writes files (`query`, `update`, `describe`, `subgraph`, `search`, `index`, `serialize`, `deserialize`): read and write frontmatter on the fast path. Much quicker and the values are the same, but a write does not keep comments, quoting, one-line lists or indentation (see [Fast reads and writes](#fast-reads-and-writes)).
 - `--strict` — on every command that reads files (`query`, `update`, `describe`, `subgraph`, `search`, `index`, `serialize`, `deserialize`): a value shaped like a number or date that is not a valid one is an error, so a scan skips its file (see [Invalid numbers and dates](#invalid-numbers-and-dates)).
@@ -385,8 +385,9 @@ References in frontmatter fields are resolved by the selected resolver:
 - `uuid` — matches a `uuid` frontmatter field on other packets (string values only).
 - `slug` — matches a `slug` frontmatter field on other packets, falling back to file stem.
 - `id` — matches an `id` frontmatter field; accepts both int and string values, so `depends_on: [1, 8, 17]` resolves out of the box on roadmap/ADR/ticket corpora where YAML coerces unquoted IDs to ints.
+- `key` — matches the key of the folder that holds the packet, the field set for that folder by `fmql.keys` in `WORKSPACE.md` (see [Keys](#keys)). `42`, `'42'` and `'0042'` all match a key of 42.
 
-Pass `--resolver uuid` / `--resolver slug` / `--resolver id` to switch the default for one invocation.
+Pass `--resolver uuid` / `--resolver slug` / `--resolver id` / `--resolver key` to switch the default for one invocation.
 
 Resolver bindings can fall through silently — e.g. binding `uuid` to a field whose values are integers will produce empty edges with no error. `fmql subgraph` emits a `warning:` line to stderr for each unresolved-edge field unconditionally (its whole job is edge traversal — silent mismatches defeat the purpose); each warning includes an `observed as list[int] in 17 packets`-style summary so you see the smoking gun next to the symptom. For `fmql query` / `fmql update`, pass `--diagnose` (off by default for performance) to opt into the same scan; set `fmql.diagnose: true` in `WORKSPACE.md` to enable it by default for a workspace.
 
@@ -406,6 +407,8 @@ fmql:
     depends_on: id
     supersedes: slug
     blocked_by: uuid
+  keys:                # optional; the field that keys the documents of a folder
+    spec: id
   diagnose: true       # optional; enables --diagnose by default for this workspace
   directory_link_indexes: [WORKSPACE.md, index.md, README.md]  # optional; controls [x](dir/) resolution
 ---
@@ -416,6 +419,29 @@ Free-form notes here. The body is ignored by fmql; only the `fmql:` block in fro
 ```
 
 Precedence: `--resolver FLAG` (per-invocation) > Python `Workspace(resolvers=…, default_resolver=…)` kwargs > `WORKSPACE.md` > built-in `path` default. An unknown resolver name in `WORKSPACE.md` raises an error at workspace load time. `fmql.diagnose` must be a boolean — non-bool values raise an error.
+
+#### Keys
+
+`keys` maps a folder to a field, and that field becomes the key of each document directly in that folder (not in its subfolders), like a primary key in SQL. A key is set per folder because one workspace can number several kinds of document on their own: task 30 and ADR 30 are two documents.
+
+```markdown
+---
+fmql:
+  keys:
+    spec: id
+    docs/decisions: id
+  resolvers:
+    depends_on: key
+---
+```
+
+With this `WORKSPACE.md`:
+
+- `[[42]]` in a document of `spec/` finds the document in `spec/` whose `id` is 42.
+- `[[docs/decisions/30]]` finds the document in `docs/decisions/` whose `id` is 30, from any folder.
+- `depends_on: [41, 42]` in a document of `spec/` finds each value by the key of `spec/`, through the `key` resolver.
+
+A link tries a path first, then a file name, then the key, so a link that matches a path or a file name finds the same document it would without `keys`. Keys that read as the same whole number match: `42`, `'42'` and `'0042'` name one document, so specs whose ids are padded and quoted work as they are. When two documents in one folder share a key, a link or a `key`-resolver value picks the first by path, and `--diagnose` warns, naming both: `warning: key 5 in spec/c.md (field 'depends_on') is ambiguous; picked spec/a.md (alternates: spec/b.md)` for a value, the usual ambiguous-wikilink warning for a link. A `keys` that is not a mapping of folders to field names raises an error naming `WORKSPACE.md` when the workspace loads.
 
 ### Wikilinks (Obsidian compatibility)
 
@@ -438,6 +464,7 @@ Resolution rules:
 
 - `[[Note Name]]` matches a packet whose filename (without `.md`) equals `Note Name`. When two packets share a basename, fmql picks the alphabetically first packet id and emits a `--diagnose` warning listing the alternates.
 - `[[folder/Note Name]]` resolves as a workspace-relative path (`.md` is appended if absent).
+- When neither a path nor a file name matches, a link tries a key set by `fmql.keys` (see [Keys](#keys)): `[[42]]` the key 42 in the folder of the document that holds the link, `[[docs/decisions/30]]` the key 30 in `docs/decisions/`.
 - `[[Note#heading]]` and `[[Note^block-id]]` resolve to the file; heading/block fragments are stripped (block-level edges are out of scope for v1).
 - Missing target: the edge is silently dropped; pass `--diagnose` to surface a stderr warning identifying the source packet and the raw link text.
 

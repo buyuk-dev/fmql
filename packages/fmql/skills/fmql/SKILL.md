@@ -61,8 +61,11 @@ A link is a frontmatter value that names another file. A resolver finds that fil
 | `uuid` | the target's `uuid` field |
 | `slug` | the target's `slug` field, or its file name without `.md` |
 | `id` | the target's `id` field, as a number or a string |
+| `key` | the target's key in the same folder: the field that `keys` in `WORKSPACE.md` sets for the folder, such as `keys: {spec: id}` |
 
 Pass one with `--resolver`, or set them in the `fmql:` block of the workspace's `WORKSPACE.md`, under `default_resolver` and `resolvers` (one per field).
+
+A wikilink that matches no path and no file name tries a key: `[[42]]` finds the document with key 42 in its own folder, `[[docs/decisions/30]]` the one with key 30 in `docs/decisions/`. `42`, `'42'` and `'0042'` are one key.
 
 There are two ways to follow links:
 
@@ -78,7 +81,7 @@ fmql query 'MATCH (a)-[:blocked_by*1..3]->(b) WHERE b.status <> "done" RETURN a,
 fmql query 'MATCH (a)-[:blocked_by*]->(a) RETURN a' -w ./proj
 ```
 
-The last query finds dependency cycles. A link that finds no file is dropped without a word. `--diagnose` reports them on stderr: one summary per link field, with a sample of the values that find no file and the resolver that would fit them, and one line per wikilink or markdown link that finds no file or more than one.
+The last query finds dependency cycles. A link that finds no file is dropped without a word. `--diagnose` reports them on stderr: one summary per link field, with a sample of the values that find no file and the resolver that would fit them, one line per wikilink or markdown link that finds no file or more than one, and one line per `key` value that finds more than one.
 
 ## Edit
 

@@ -50,7 +50,7 @@ def _iter_raw(raw: Any) -> Iterator[Any]:
 def iter_body_wikilink_targets(workspace: "Workspace", pid: PacketId) -> Iterator[PacketId]:
     """Resolved body-wikilink targets for a packet, dropping danglers."""
     for link in workspace.body_wikilinks(pid):
-        tgt = resolve_wikilink(link, workspace).target
+        tgt = resolve_wikilink(link, workspace, pid).target
         if tgt is not None:
             yield tgt
 
@@ -58,7 +58,7 @@ def iter_body_wikilink_targets(workspace: "Workspace", pid: PacketId) -> Iterato
 def iter_body_embed_targets(workspace: "Workspace", pid: PacketId) -> Iterator[PacketId]:
     """Resolved body-embed targets for a packet, dropping danglers."""
     for link in workspace.body_embeds(pid):
-        tgt = resolve_wikilink(link, workspace).target
+        tgt = resolve_wikilink(link, workspace, pid).target
         if tgt is not None:
             yield tgt
 
@@ -106,7 +106,7 @@ def resolve_item(
     """
     link = match_whole_value_wikilink(item)
     if link is not None:
-        return resolve_wikilink(link, workspace).target
+        return resolve_wikilink(link, workspace, src).target
     md_link = match_whole_value_markdown_link(item)
     if md_link is not None:
         return resolve_markdown_link(md_link, workspace, src).target

@@ -9,9 +9,11 @@ from fmql.config import (
     load_workspace_config,
     read_diagnose_flag,
     read_directory_link_indexes,
+    read_keys,
 )
 from fmql.edges import iter_body_targets_for_field, resolve_item
 from fmql.errors import ParseError
+from fmql.keys import KeyIndex, build_key_index, normalize_key
 from fmql.markdown_links import MarkdownLinkTarget, parse_body_markdown_links
 from fmql.packet import Packet
 from fmql.parser import parse_file
@@ -63,8 +65,10 @@ class Workspace:
             self.directory_link_indexes: tuple[str, ...] = read_directory_link_indexes(file_cfg)
         else:
             self.directory_link_indexes = tuple(directory_link_indexes)
+        self.keys: dict[str, str] = read_keys(file_cfg)
         self._field_index: dict[str, dict[Any, list[PacketId]]] = {}
         self._stem_index: Optional[dict[str, list[PacketId]]] = None
+        self._key_index: Optional[KeyIndex] = None
         self._reverse_cache: dict[tuple[str, int], dict[PacketId, list[PacketId]]] = {}
         self._body_wikilinks: dict[PacketId, list[WikilinkTarget]] = {}
         self._body_embeds: dict[PacketId, list[WikilinkTarget]] = {}
@@ -99,6 +103,7 @@ class Workspace:
         self.packets.clear()
         self._field_index.clear()
         self._stem_index = None
+        self._key_index = None
         self._reverse_cache.clear()
         self._body_wikilinks.clear()
         self._body_embeds.clear()
@@ -148,6 +153,19 @@ class Workspace:
             idx.setdefault(stem, []).append(pid)
         self._stem_index = idx
         return idx
+
+    def find_by_key(self, folder: str, key: Any) -> list[PacketId]:
+        """Packets directly in ``folder`` whose ``fmql.keys`` field reads as ``key``, by path.
+
+        ``folder`` is workspace-relative, as :func:`~fmql.keys.folder_of` gives it.
+        Keys that read as the same whole number match (``42``, ``'0042'``).
+        """
+        normalized = normalize_key(key)
+        if normalized is None or folder not in self.keys:
+            return []
+        if self._key_index is None:
+            self._key_index = build_key_index(self.packets, self.keys)
+        return self._key_index.get((folder, normalized), [])
 
     def reverse_index(self, field: str, resolver: Resolver) -> dict[PacketId, list[PacketId]]:
         """Lazy reverse adjacency; fuses body-link sources with resolver-derived ones per target."""

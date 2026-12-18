@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, Iterator, Optional
 
 from fmql.errors import FmqlError
+from fmql.keys import folder_of
 from fmql.types import PacketId, Resolver
 
 
@@ -86,11 +87,28 @@ class IdResolver:
         return None
 
 
+class KeyResolver:
+    """Looks up a packet by key in its origin's folder, the field ``fmql.keys`` sets for it."""
+
+    def candidates(
+        self, raw: Any, *, origin: PacketId, workspace: "Workspace"  # type: ignore[name-defined]  # noqa: F821
+    ) -> list[PacketId]:
+        """Packets in origin's folder with key ``raw``, by path; ``resolve`` picks the first."""
+        return workspace.find_by_key(folder_of(origin), raw)
+
+    def resolve(
+        self, raw: Any, *, origin: PacketId, workspace: "Workspace"  # type: ignore[name-defined]  # noqa: F821
+    ) -> Optional[PacketId]:
+        hits = self.candidates(raw, origin=origin, workspace=workspace)
+        return hits[0] if hits else None
+
+
 _BY_NAME: dict[str, type] = {
     "path": RelativePathResolver,
     "uuid": UuidResolver,
     "slug": SlugResolver,
     "id": IdResolver,
+    "key": KeyResolver,
 }
 
 _NAME_BY_CLASS: dict[type, str] = {cls: name for name, cls in _BY_NAME.items()}

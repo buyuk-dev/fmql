@@ -14,6 +14,7 @@ from fmql.parser import serialize_packet as serialize
 from fmql.query import Query
 from fmql.resolvers import (
     IdResolver,
+    KeyResolver,
     RelativePathResolver,
     SlugResolver,
     UuidResolver,
@@ -36,6 +37,7 @@ __all__ = [
     "FieldStat",
     "GroupedQuery",
     "IdResolver",
+    "KeyResolver",
     "Max",
     "Min",
     "Packet",

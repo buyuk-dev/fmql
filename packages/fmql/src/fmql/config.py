@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Optional
 
 from fmql.errors import ConfigError, FmqlError
+from fmql.keys import normalize_folder
 from fmql.parser import parse_file
 from fmql.resolvers import resolver_by_name
 from fmql.types import Resolver
@@ -12,6 +13,7 @@ WORKSPACE_FILE = "WORKSPACE.md"
 FMQL_KEY = "fmql"
 DIAGNOSE_KEY = "diagnose"
 DIRECTORY_LINK_INDEXES_KEY = "directory_link_indexes"
+KEYS_KEY = "keys"
 DEFAULT_DIRECTORY_LINK_INDEXES: tuple[str, ...] = (
     "WORKSPACE.md",
     "index.md",
@@ -89,3 +91,28 @@ def read_directory_link_indexes(cfg: dict) -> tuple[str, ...]:
             )
         out.append(item)
     return tuple(out)
+
+
+def read_keys(cfg: dict) -> dict[str, str]:
+    """Return the workspace's ``{folder: key field}`` map from ``fmql.keys``.
+
+    Empty when the key is absent. Folders are normalized as
+    :func:`~fmql.keys.normalize_folder` does, so ``spec/`` and ``./spec`` are ``spec``.
+    """
+    if KEYS_KEY not in cfg:
+        return {}
+    value = cfg[KEYS_KEY]
+    if not isinstance(value, dict):
+        raise ConfigError(
+            f"WORKSPACE.md: fmql.{KEYS_KEY} must be a mapping of folders to field names, "
+            f"got {type(value).__name__}"
+        )
+    keys: dict[str, str] = {}
+    for folder, field in value.items():
+        if not isinstance(folder, str) or not isinstance(field, str) or not field:
+            raise ConfigError(
+                f"WORKSPACE.md: fmql.{KEYS_KEY} must map each folder to a field name, "
+                f"got {folder!r}: {field!r}"
+            )
+        keys[normalize_folder(folder)] = field
+    return keys

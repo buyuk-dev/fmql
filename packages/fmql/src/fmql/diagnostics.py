@@ -14,7 +14,7 @@ from fmql.markdown_links import (
     resolve_markdown_link,
     resolve_workspace_path,
 )
-from fmql.resolvers import name_for
+from fmql.resolvers import KeyResolver, name_for
 from fmql.types import PacketId, Resolver
 from fmql.wikilinks import (
     EMBEDS_FIELD,
@@ -46,10 +46,15 @@ class FieldMismatch:
 
 @dataclass(frozen=True)
 class WikilinkDiagnostic:
+    """An ambiguous or unresolved wikilink, or an ambiguous ``key``-resolver value (ADR 0024).
+
+    ``raw`` is the link's text, or the key value as written.
+    """
+
     kind: Literal["ambiguous", "unresolved"]
     source: PacketId
     field: str
-    raw: str
+    raw: Any
     candidates: tuple[PacketId, ...]
 
 
@@ -168,6 +173,34 @@ def diagnose_field(workspace: Workspace, field: str, resolver: Resolver) -> Opti
     )
 
 
+def diagnose_shared_keys(
+    workspace: Workspace, field: str, resolver: Resolver
+) -> list[WikilinkDiagnostic]:
+    """Collect the values of ``field`` whose key two or more packets of one folder share.
+
+    Only a ``key`` resolver has such values: it picks the first packet by path,
+    and the diagnostic names the rest. Link-shaped items are skipped, as in
+    ``diagnose_field``: their own diagnostics report them.
+    """
+    if not isinstance(resolver, KeyResolver):
+        return []
+    out: list[WikilinkDiagnostic] = []
+    for src in sorted(workspace.packets):
+        raw = workspace.packets[src].as_plain().get(field)
+        if raw is None:
+            continue
+        items = raw if isinstance(raw, (list, tuple)) else [raw]
+        for item in items:
+            if match_whole_value_wikilink(item) is not None:
+                continue
+            if match_whole_value_markdown_link(item) is not None:
+                continue
+            hits = resolver.candidates(item, origin=src, workspace=workspace)
+            if len(hits) > 1:
+                out.append(WikilinkDiagnostic("ambiguous", src, field, item, tuple(hits)))
+    return out
+
+
 def diagnose_wikilinks(workspace: Workspace, fields: Iterable[str]) -> list[WikilinkDiagnostic]:
     """Collect ambiguous and unresolved wikilink diagnostics for the given fields.
 
@@ -179,7 +212,7 @@ def diagnose_wikilinks(workspace: Workspace, fields: Iterable[str]) -> list[Wiki
     out: list[WikilinkDiagnostic] = []
 
     def _record(src: PacketId, field: str, link) -> None:
-        res = resolve_wikilink(link, workspace)
+        res = resolve_wikilink(link, workspace, src)
         if not res.candidates:
             out.append(WikilinkDiagnostic("unresolved", src, field, link.raw, ()))
         elif len(res.candidates) > 1:
@@ -353,19 +386,27 @@ def diagnose_markdown_links(
     return out
 
 
+def _picked(candidates: tuple[PacketId, ...]) -> str:
+    """The tail of an ambiguous warning: the packet picked, then the rest."""
+    chosen, *alternates = candidates
+    return f"picked {chosen} (alternates: {', '.join(alternates)})"
+
+
 def format_wikilink_warning(d: WikilinkDiagnostic) -> str:
     label, occurrence = (
         ("embed", f"![[{d.raw}]]") if d.field == EMBEDS_FIELD else ("wikilink", f"[[{d.raw}]]")
     )
+    prefix = f"warning: {label} {occurrence} in {d.source} (field {d.field!r})"
     if d.kind == "unresolved":
-        return (
-            f"warning: {label} {occurrence} in {d.source} " f"(field {d.field!r}) matches no packet"
-        )
-    chosen, *alternates = d.candidates
-    alts = ", ".join(alternates)
+        return f"{prefix} matches no packet"
+    return f"{prefix} is ambiguous; {_picked(d.candidates)}"
+
+
+def format_key_warning(d: WikilinkDiagnostic) -> str:
+    """The warning for a ``key``-resolver value that names more than one packet."""
     return (
-        f"warning: {label} {occurrence} in {d.source} "
-        f"(field {d.field!r}) is ambiguous; picked {chosen} (alternates: {alts})"
+        f"warning: key {d.raw!r} in {d.source} (field {d.field!r}) "
+        f"is ambiguous; {_picked(d.candidates)}"
     )
 
 
@@ -393,9 +434,7 @@ def format_markdown_link_warning(d: MarkdownLinkDiagnostic) -> str:
             f"{prefix} resolves to directory {dir_str!r} but no index file found "
             f"(tried: {tried_str})"
         )
-    chosen, *alternates = d.candidates
-    alts = ", ".join(alternates)
-    return f"{prefix} is ambiguous; picked {chosen} (alternates: {alts})"
+    return f"{prefix} is ambiguous; {_picked(d.candidates)}"
 
 
 def emit_resolver_warnings(
@@ -413,6 +452,8 @@ def emit_resolver_warnings(
         mismatch = diagnose_field(workspace, field, eff_resolver)
         if mismatch is not None:
             typer.echo(format_warning(mismatch), err=True)
+        for key_diagnostic in diagnose_shared_keys(workspace, field, eff_resolver):
+            typer.echo(format_key_warning(key_diagnostic), err=True)
     for diagnostic in diagnose_wikilinks(workspace, field_list):
         typer.echo(format_wikilink_warning(diagnostic), err=True)
     for md_diagnostic in diagnose_markdown_links(workspace, field_list):
