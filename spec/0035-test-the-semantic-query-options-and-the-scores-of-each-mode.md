@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0035'
 title: 'Test the semantic query options and the scores of each mode'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, tests, semantic]
 batch: semantic

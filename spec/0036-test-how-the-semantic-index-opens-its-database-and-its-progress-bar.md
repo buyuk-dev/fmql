@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0036'
 title: 'Test how the semantic index opens its database, and its progress bar'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, tests, semantic]
 batch: semantic
