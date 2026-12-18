@@ -60,6 +60,8 @@ A release takes these steps, in this order (`<package>` is `fmql` or `fmql-seman
 6. **Watch the publish run** (`Publish core` or `Publish semantic`) in the repository's GitHub Actions until it succeeds.
 7. **Check the package's page on PyPI** (`https://pypi.org/project/<package>/`): it shows the new version, and `pip install <package>==<version>` installs it.
 
+A plugin release that relies on `fmql` changes not on PyPI yet needs an `fmql` release first. `make release-check` installs the plugin with an `fmql` wheel built from the same clone, so it passes either way, but a user's `pip install` takes `fmql` from PyPI and gets the older version. So release `fmql` first, with these same steps; then raise the plugin's `fmql>=` requirement in `packages/<plugin>/pyproject.toml` to that `fmql` version, and only then release the plugin (ADR 0029, ADR 0034).
+
 An agent may prepare a release on a branch: steps 1 to 3, up to a passing `make release-check`. A person does every step from the merge to `main` onward, steps 4 to 7: merging, tagging, watching the publish run and checking PyPI. The tag push uploads to PyPI, and PyPI never takes the same version twice, so that decision stays with a person.
 
 ## CI

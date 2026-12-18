@@ -793,10 +793,14 @@ After `pip install`, `fmql list-backends` will pick it up and `fmql search "text
 
 ```bash
 uv sync --group dev
-make test    # run pytest
-make lint    # ruff + black --check
-make cov     # pytest with coverage (fails under 84%)
-make format  # black
+make test                         # run pytest
+make lint                         # ruff + black --check
+make cov                          # pytest with coverage (fails under 84%)
+make format                       # black
+make test-live                    # opt-in semantic live tests against a real embedding model;
+                                  # what they need: docs/fmql-semantic.md (Live tests)
+make release-check PKG=<package>  # check that fmql or fmql-semantic is ready to release;
+                                  # the release flow it is part of: docs/monorepo.md (Release flow)
 ```
 
 The property tests (`tests/test_properties.py`, Hypothesis) try the same inputs on every run. To search further, on new inputs each run: `uv run pytest tests/test_properties.py --hypothesis-profile=fmql-wide`.

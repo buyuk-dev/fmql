@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import zipfile
@@ -23,11 +24,24 @@ def write_wheel(path: Path, package: rc.Package, module=True, entry_point=True) 
     return path
 
 
+OTHER_BACKEND = {"name": "other", "loaded": True, "version": "9.9"}
+
+
 def listing(package: rc.Package, version: str, loaded: bool = True) -> str:
+    """What `fmql list-backends --format json` prints when the backend's entry point imports.
+
+    A backend that imports but fails to start is listed with `loaded: false` and the error.
+    """
     entry = {"name": package.backend, "loaded": loaded, "version": version}
     if not loaded:
-        entry = {"name": package.backend, "loaded": False, "error": "ImportError: boom"}
-    return json.dumps([{"name": "other", "loaded": True, "version": "9.9"}, entry])
+        entry = {"name": package.backend, "loaded": False, "error": "RuntimeError: boom"}
+    return json.dumps([OTHER_BACKEND, entry])
+
+
+def listing_after_import_failure() -> str:
+    """What fmql prints when the backend's entry point fails to import: it warns on stderr
+    and leaves the backend out of the listing."""
+    return json.dumps([OTHER_BACKEND])
 
 
 def make_repo(root: Path) -> Path:
@@ -73,9 +87,31 @@ def test_changelog_without_an_entry_for_the_version_fails(tmp_path, entry):
         rc.check_changelog(changelog, "0.1.3")
 
 
-def test_tag_check_fails_only_when_the_clone_has_the_tag(tmp_path):
+def test_missing_changelog_fails_with_one_line_naming_it(tmp_path, monkeypatch, capsys):
+    repo = make_repo(tmp_path / "repo")
+    (repo / "packages" / "fmql-semantic" / "CHANGELOG.md").unlink()
+    monkeypatch.setattr(rc, "REPO", repo)
+    monkeypatch.setattr(rc, "run", FakeRun(SEMANTIC))
+
+    assert rc.main(["fmql-semantic"]) == 1
+
+    err = capsys.readouterr().err
+    assert err.strip().splitlines() == [
+        f"Release check failed: {repo}/packages/fmql-semantic/CHANGELOG.md does not exist: "
+        "add it with a '## [0.2.0]' entry"
+    ]
+
+
+def test_tag_check_fails_only_when_the_clone_has_the_tag(tmp_path, monkeypatch):
+    # Without the user's git config, a global commit.gpgsign or tag.gpgSign cannot make
+    # git sign, open an editor or fail, so the test runs the same on every machine.
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
     def git(*args):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=tmp_path)
+        config = ["user.name=t", "user.email=t@t", "commit.gpgsign=false", "tag.gpgSign=false"]
+        options = [arg for setting in config for arg in ("-c", setting)]
+        subprocess.run(["git", *options, *args], cwd=tmp_path, check=True)
 
     git("init", "-q")
     git("commit", "-q", "--allow-empty", "-m", "init")
@@ -120,13 +156,22 @@ def test_backend_loaded_at_the_version_passes():
     "shown, message",
     [
         (listing(SEMANTIC, "0.1.3"), "reports version 0.1.3, not 0.2.0"),
-        (listing(SEMANTIC, "0.2.0", loaded=False), "does not load: ImportError: boom"),
-        (listing(CORE, "0.2.0"), "has no 'semantic' backend"),
+        (listing(SEMANTIC, "0.2.0", loaded=False), "does not load: RuntimeError: boom"),
+        (
+            listing_after_import_failure(),
+            "^the 'semantic' backend of the installed fmql-semantic did not load or is not "
+            "registered: .* fmql's warning above",
+        ),
     ],
 )
 def test_backend_missing_unloaded_or_at_another_version_fails(shown, message):
     with pytest.raises(CheckFailed, match=message):
         rc.check_backend(shown, SEMANTIC, "0.2.0")
+
+
+def test_listing_that_does_not_parse_fails_naming_the_step():
+    with pytest.raises(CheckFailed, match="^the output of fmql list-backends is not JSON: "):
+        rc.check_backend("fmql: no listing\n", SEMANTIC, "0.2.0")
 
 
 def test_unknown_package_is_refused():

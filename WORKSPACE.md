@@ -21,12 +21,14 @@ architecture: .wanda/architecture/
     - packages/fmql-semantic/src/fmql_semantic/ — backend, config, embeddings, rerank, retrieval
     - packages/fmql-semantic/src/fmql_semantic/storage/ — SQLite index schema, connection, writer
     - packages/fmql-semantic/tests/ — plugin tests; `fakes/` stands in for LiteLLM
+    - packages/fmql-semantic/tests_live/ — opt-in live tests against a real embedding model, run by `make test-live`, not by `make test`
 - docs/ — cross-package design documents (`design.md`, `plugins.md`, `fmql-semantic.md`, `monorepo.md`, `roadmap.md`)
   - docs/tasks/ — task specs, `NNNN-<slug>.md`
   - docs/decisions/ — ADRs, `NNNN-<slug>.md`
   - docs/changelog/ — archived `STATUS.md` reports of finished tasks
 - examples/ — `vault_1/` sample vault, and `viewer.html` graph viewer (component viewer)
 - .github/workflows/ — CI (`ci.yml`) and tag-driven PyPI publishing (`publish-core.yml`, `publish-semantic.yml`)
+- scripts/ — repository tooling: `release_check.py` behind `make release-check`, with its tests in `scripts/tests/`
 - spec/ — Wanda IDE task folder: draft specs filed by onboarding (`NNNN-<slug>.md`)
 - .wanda/ — Wanda IDE: `architecture/` holds the maps; `runs/` and `server/` are its own state
 - .venv/, dist/, UNKNOWN.egg-info/ — local, gitignored: the uv environment and old build leftovers

@@ -11,6 +11,13 @@ from typer.testing import CliRunner
 from fmql.cli.main import app
 from fmql_semantic import SemanticBackend
 
+# LiteLLM leaves an async logging coroutine unawaited after each embedding call.
+# embeddings.py silences this benign warning for CLI runs, but pytest resets the
+# warning filters for each test, so the live tests ignore that one message too.
+pytestmark = pytest.mark.filterwarnings(
+    r"ignore:coroutine 'Logging\.async_success_handler' was never awaited:RuntimeWarning"
+)
+
 runner = CliRunner()
 
 NOTES = {
@@ -63,7 +70,8 @@ def test_index_exits_with_code_0_and_stores_a_vector_size_above_0(ws):
     "options", [[], ["--option", "dense_only=true"]], ids=["hybrid", "dense-only"]
 )
 def test_search_returns_the_closest_document_first(ws, options):
-    assert _index(ws).exit_code == 0
+    indexed = _index(ws)
+    assert indexed.exit_code == 0, indexed.output
 
     result = runner.invoke(
         app, ["search", QUERY, "--backend", "semantic", "-w", str(ws), "-f", "json", *options]

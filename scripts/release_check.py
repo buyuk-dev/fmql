@@ -65,6 +65,8 @@ def read_version(package_dir: Path) -> str:
 
 def check_changelog(changelog: Path, version: str) -> None:
     heading = f"## [{version}]"
+    if not changelog.is_file():
+        raise CheckFailed(f"{changelog} does not exist: add it with a '{heading}' entry")
     if not any(line.startswith(heading) for line in changelog.read_text().splitlines()):
         raise CheckFailed(f"{changelog} has no entry for {version} (a '{heading}' heading)")
 
@@ -113,10 +115,22 @@ def install(wheels: list[Path], venv: Path) -> None:
 
 
 def check_backend(listing: str, package: Package, version: str) -> None:
-    """Fail unless `fmql list-backends --format json` shows the backend loaded at `version`."""
-    entry = next((e for e in json.loads(listing) if e["name"] == package.backend), None)
+    """Fail unless `fmql list-backends --format json` shows the backend loaded at `version`.
+
+    fmql leaves out a backend whose entry point fails to import, and warns about it on
+    stderr, which the terminal shows above the failure.
+    """
+    try:
+        rows = json.loads(listing)
+    except json.JSONDecodeError as e:
+        raise CheckFailed(f"the output of fmql list-backends is not JSON: {e}") from None
+    entry = next((row for row in rows if row["name"] == package.backend), None)
     if entry is None:
-        raise CheckFailed(f"the installed {package.name} has no '{package.backend}' backend")
+        raise CheckFailed(
+            f"the '{package.backend}' backend of the installed {package.name} did not load or "
+            "is not registered: fmql does not list it; if it failed to load, fmql's warning "
+            "above says why"
+        )
     if not entry["loaded"]:
         raise CheckFailed(
             f"the '{package.backend}' backend of the installed {package.name} does not load: "
