@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0003'
+$schema: wanda-ide/spec/2
+id: 3
 title: 'Test renaming and toggling fields through a query, and confirming the edit'
 status: done
 priority: 2

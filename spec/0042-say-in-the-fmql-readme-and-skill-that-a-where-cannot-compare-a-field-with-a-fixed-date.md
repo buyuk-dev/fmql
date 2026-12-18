@@ -1,12 +1,12 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0042'
+$schema: wanda-ide/spec/2
+id: 42
 title: 'Say in the fmql README and skill that a WHERE cannot compare a field with a fixed date'
 status: done
 priority: 2
 created: 2026-12-17
 updated: 2026-12-18
-depends_on: ['0008', '0009']
+depends_on: [8, 9]
 tags: [onboarding, docs]
 ac:
   - id: ac-1

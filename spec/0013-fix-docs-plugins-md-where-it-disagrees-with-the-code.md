@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0013'
+$schema: wanda-ide/spec/2
+id: 13
 title: 'Fix docs/plugins.md where it disagrees with the code'
 status: done
 priority: 2

@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0026'
+$schema: wanda-ide/spec/2
+id: 26
 title: 'Test that a search narrows a query and keeps its order'
 status: done
 priority: 2

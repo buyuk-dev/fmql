@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0025'
+$schema: wanda-ide/spec/2
+id: 25
 title: 'Test relative dates in seconds, minutes and hours'
 status: done
 priority: 2

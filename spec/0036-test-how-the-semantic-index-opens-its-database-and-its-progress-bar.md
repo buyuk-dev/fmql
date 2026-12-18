@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0036'
+$schema: wanda-ide/spec/2
+id: 36
 title: 'Test how the semantic index opens its database, and its progress bar'
 status: done
 priority: 2

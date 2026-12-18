@@ -1,5 +1,6 @@
 ---
-id: '0050'
+$schema: wanda-ide/spec/2
+id: 50
 title: Document *n hops, refuse *..0 and test backticks inside Cypher strings
 status: done
 priority: 2

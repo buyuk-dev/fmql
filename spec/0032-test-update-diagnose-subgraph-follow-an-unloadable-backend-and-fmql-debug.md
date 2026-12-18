@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0032'
+$schema: wanda-ide/spec/2
+id: 32
 title: 'Test fmql update --diagnose, subgraph with several --follow, an unloadable backend and FMQL_DEBUG'
 status: done
 priority: 2

@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0033'
+$schema: wanda-ide/spec/2
+id: 33
 title: 'Fix the fmql error messages that name things fmql no longer has'
 status: done
 priority: 2

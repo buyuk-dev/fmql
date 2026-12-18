@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0015'
+$schema: wanda-ide/spec/2
+id: 15
 title: 'Say in docs/monorepo.md that fmql-semantic is released'
 status: done
 priority: 2

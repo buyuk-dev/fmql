@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0039'
+$schema: wanda-ide/spec/2
+id: 39
 title: 'Raise fmql-semantic''s lowest fmql version to the one its tests run on'
 status: done
 priority: 2

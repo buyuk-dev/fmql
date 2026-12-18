@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0004'
+$schema: wanda-ide/spec/2
+id: 4
 title: 'Test Cypher''s >= and <= comparisons and its *n and *..b path lengths'
 status: done
 priority: 2

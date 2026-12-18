@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0035'
+$schema: wanda-ide/spec/2
+id: 35
 title: 'Test the semantic query options and the scores of each mode'
 status: done
 priority: 2

@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0002'
+$schema: wanda-ide/spec/2
+id: 2
 title: 'Test that a workspace scan includes files in hidden folders'
 status: done
 priority: 2

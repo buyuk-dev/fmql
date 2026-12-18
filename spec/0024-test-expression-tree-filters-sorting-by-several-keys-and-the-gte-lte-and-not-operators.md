@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0024'
+$schema: wanda-ide/spec/2
+id: 24
 title: 'Test expression-tree filters, sorting by several keys, and the gte, lte and not operators'
 status: done
 priority: 2

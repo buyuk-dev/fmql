@@ -1,12 +1,12 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0020'
+$schema: wanda-ide/spec/2
+id: 20
 title: 'Add make release-check, which builds and tries a package, and document the release steps'
 status: done
 priority: 2
 created: 2026-12-15
 updated: 2026-12-18
-depends_on: ['0015']
+depends_on: [15]
 tags: [onboarding, release]
 ac:
   - id: ac-1

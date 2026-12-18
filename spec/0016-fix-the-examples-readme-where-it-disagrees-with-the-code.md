@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0016'
+$schema: wanda-ide/spec/2
+id: 16
 title: 'Fix the examples README where it disagrees with the code'
 status: done
 priority: 2

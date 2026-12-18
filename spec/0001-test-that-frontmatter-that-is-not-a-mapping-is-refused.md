@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0001'
+$schema: wanda-ide/spec/2
+id: 1
 title: 'Test that frontmatter that is not a mapping is refused'
 status: done
 priority: 2

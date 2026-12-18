@@ -1,12 +1,12 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0040'
+$schema: wanda-ide/spec/2
+id: 40
 title: 'Test what the graph viewer shows and how its controls behave'
 status: parked
 priority: 2
 created: 2026-12-17
 updated: 2026-12-17
-depends_on: ['0007']
+depends_on: [7]
 tags: [onboarding, tests, viewer]
 batch: viewer
 ac:

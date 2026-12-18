@@ -1,5 +1,6 @@
 ---
-id: '0049'
+$schema: wanda-ide/spec/2
+id: 49
 title: Pin the four older relative-date tests to a frozen clock with fixed dates
 status: done
 priority: 3

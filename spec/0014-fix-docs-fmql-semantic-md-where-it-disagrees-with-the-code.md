@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0014'
+$schema: wanda-ide/spec/2
+id: 14
 title: 'Fix docs/fmql-semantic.md where it disagrees with the code'
 status: done
 priority: 2

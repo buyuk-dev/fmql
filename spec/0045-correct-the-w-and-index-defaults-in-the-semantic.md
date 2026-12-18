@@ -1,5 +1,6 @@
 ---
-id: '0045'
+$schema: wanda-ide/spec/2
+id: 45
 title: 'Correct the -w and --index defaults in the semantic search docs'
 status: done
 priority: 2

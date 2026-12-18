@@ -1,5 +1,6 @@
 ---
-id: '0021'
+$schema: wanda-ide/spec/2
+id: 21
 title: 'Links find a document by a key field set per folder in WORKSPACE.md'
 status: done
 priority: 2

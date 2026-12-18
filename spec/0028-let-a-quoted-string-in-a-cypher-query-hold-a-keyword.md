@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0028'
+$schema: wanda-ide/spec/2
+id: 28
 title: 'Let a quoted string in a Cypher query hold a keyword'
 status: done
 priority: 2

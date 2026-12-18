@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0031'
+$schema: wanda-ide/spec/2
+id: 31
 title: 'Test how fmql reads --option values'
 status: done
 priority: 2

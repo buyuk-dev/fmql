@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0008'
+$schema: wanda-ide/spec/2
+id: 8
 title: 'Fix the fmql README where it disagrees with the code'
 status: done
 priority: 2

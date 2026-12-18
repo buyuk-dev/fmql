@@ -1,5 +1,6 @@
 ---
-id: '0046'
+$schema: wanda-ide/spec/2
+id: 46
 title: Clamp dense search fetch_k so semantic search works on large workspaces
 status: done
 priority: 1

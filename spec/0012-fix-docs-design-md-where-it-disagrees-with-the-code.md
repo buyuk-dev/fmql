@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0012'
+$schema: wanda-ide/spec/2
+id: 12
 title: 'Fix docs/design.md where it disagrees with the code'
 status: done
 priority: 2

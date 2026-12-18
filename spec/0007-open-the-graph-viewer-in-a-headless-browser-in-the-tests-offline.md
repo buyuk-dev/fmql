@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0007'
+$schema: wanda-ide/spec/2
+id: 7
 title: 'Open the graph viewer in a headless browser in the tests, offline'
 status: parked
 priority: 2

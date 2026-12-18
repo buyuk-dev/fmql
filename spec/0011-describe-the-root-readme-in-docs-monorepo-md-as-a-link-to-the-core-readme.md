@@ -1,12 +1,12 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0011'
+$schema: wanda-ide/spec/2
+id: 11
 title: 'Describe the root README in docs/monorepo.md as a link to the core README'
 status: done
 priority: 2
 created: 2026-12-17
 updated: 2026-12-18
-depends_on: ['0015']
+depends_on: [15]
 tags: [onboarding, docs]
 ac:
   - id: ac-1

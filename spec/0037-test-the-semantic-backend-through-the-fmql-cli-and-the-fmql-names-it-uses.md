@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0037'
+$schema: wanda-ide/spec/2
+id: 37
 title: 'Test the semantic backend through the fmql CLI, and the fmql names it uses'
 status: done
 priority: 2

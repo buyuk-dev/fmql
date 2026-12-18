@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0044'
+$schema: wanda-ide/spec/2
+id: 44
 title: 'Make RETURN after SET show the values after the write'
 status: done
 priority: 2

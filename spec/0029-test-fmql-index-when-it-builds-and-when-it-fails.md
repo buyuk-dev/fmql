@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0029'
+$schema: wanda-ide/spec/2
+id: 29
 title: 'Test fmql index, when it builds and when it fails'
 status: done
 priority: 2

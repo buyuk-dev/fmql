@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0009'
+$schema: wanda-ide/spec/2
+id: 9
 title: 'Make one fmql agent skill, with semantic search in a reference file, and test its commands'
 status: done
 priority: 2

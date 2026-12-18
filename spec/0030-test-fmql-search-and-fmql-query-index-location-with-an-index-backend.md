@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0030'
+$schema: wanda-ide/spec/2
+id: 30
 title: 'Test fmql search and fmql query --index-location with an index backend'
 status: done
 priority: 2

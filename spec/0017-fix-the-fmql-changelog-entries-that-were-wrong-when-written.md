@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0017'
+$schema: wanda-ide/spec/2
+id: 17
 title: 'Fix the fmql changelog entries that were wrong when written'
 status: done
 priority: 2

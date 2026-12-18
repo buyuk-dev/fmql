@@ -1,5 +1,6 @@
 ---
-id: '0053'
+$schema: wanda-ide/spec/2
+id: 53
 title: Ignore .env.local and other dotenv files, but keep .env.example trackable
 status: done
 priority: 2

@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0043'
+$schema: wanda-ide/spec/2
+id: 43
 title: 'Keep .env and .fmql out of git in the fmql repository'
 status: done
 priority: 2

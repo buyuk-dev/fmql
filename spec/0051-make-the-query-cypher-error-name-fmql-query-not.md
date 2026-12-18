@@ -1,5 +1,6 @@
 ---
-id: '0051'
+$schema: wanda-ide/spec/2
+id: 51
 title: Make the Query.cypher error name fmql query, not the removed fmql cypher
 status: done
 priority: 2

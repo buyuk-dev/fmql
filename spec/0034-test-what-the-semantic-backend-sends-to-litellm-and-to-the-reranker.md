@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0034'
+$schema: wanda-ide/spec/2
+id: 34
 title: 'Test what the semantic backend sends to LiteLLM and to the reranker'
 status: done
 priority: 2

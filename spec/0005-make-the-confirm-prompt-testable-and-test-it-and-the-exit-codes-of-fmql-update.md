@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0005'
+$schema: wanda-ide/spec/2
+id: 5
 title: 'Make the confirm prompt testable, and test it and the exit codes of fmql update'
 status: done
 priority: 2

@@ -1,12 +1,12 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0019'
+$schema: wanda-ide/spec/2
+id: 19
 title: 'Add opt-in live tests of the semantic backend against a real embedding model'
 status: done
 priority: 2
 created: 2026-12-15
 updated: 2026-12-18
-depends_on: ['0006', '0010', '0014', '0043']
+depends_on: [6, 10, 14, 43]
 tags: [onboarding, tests, semantic]
 ac:
   - id: ac-1

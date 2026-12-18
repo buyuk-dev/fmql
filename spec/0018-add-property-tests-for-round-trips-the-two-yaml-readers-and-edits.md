@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0018'
+$schema: wanda-ide/spec/2
+id: 18
 title: 'Add property tests for round trips, the two YAML readers and edits'
 status: done
 priority: 2

@@ -1,5 +1,6 @@
 ---
-id: '0048'
+$schema: wanda-ide/spec/2
+id: 48
 title: Make the fmql skill state its silent traps and test its Python section
 status: done
 priority: 2

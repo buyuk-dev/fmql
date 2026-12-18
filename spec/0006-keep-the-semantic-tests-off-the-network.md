@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0006'
+$schema: wanda-ide/spec/2
+id: 6
 title: 'Keep the semantic tests off the network'
 status: done
 priority: 2

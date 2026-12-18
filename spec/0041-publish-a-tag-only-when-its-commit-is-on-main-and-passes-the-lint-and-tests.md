@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0041'
+$schema: wanda-ide/spec/2
+id: 41
 title: 'Publish a tag only when its commit is on main and passes the lint and tests'
 status: done
 priority: 2

@@ -1,5 +1,6 @@
 ---
-id: '0047'
+$schema: wanda-ide/spec/2
+id: 47
 title: Fix the docs on fmql search -w and the + operator to match the code
 status: done
 priority: 2

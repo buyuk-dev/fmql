@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0023'
+$schema: wanda-ide/spec/2
+id: 23
 title: 'Test that fmql update --resolver applies when WORKSPACE.md sets no resolver'
 status: done
 priority: 2

@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0038'
+$schema: wanda-ide/spec/2
+id: 38
 title: 'Print an error, not a traceback, for a missing semantic index'
 status: done
 priority: 2

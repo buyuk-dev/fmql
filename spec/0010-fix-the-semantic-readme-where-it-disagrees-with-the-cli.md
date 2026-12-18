@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0010'
+$schema: wanda-ide/spec/2
+id: 10
 title: 'Fix the semantic README where it disagrees with the CLI'
 status: done
 priority: 2

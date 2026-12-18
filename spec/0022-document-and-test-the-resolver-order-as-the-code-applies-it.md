@@ -1,12 +1,12 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0022'
+$schema: wanda-ide/spec/2
+id: 22
 title: 'Document and test the resolver order as the code applies it'
 status: done
 priority: 2
 created: 2026-12-17
 updated: 2026-12-18
-depends_on: ['0008']
+depends_on: [8]
 tags: [onboarding, tests, docs]
 ac:
   - id: ac-1

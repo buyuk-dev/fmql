@@ -1,6 +1,6 @@
 ---
-$schema: wanda-ide/spec/1
-id: '0027'
+$schema: wanda-ide/spec/2
+id: 27
 title: 'Test that Cypher refuses every construct it does not support'
 status: done
 priority: 2
