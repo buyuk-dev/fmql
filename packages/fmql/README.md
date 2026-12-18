@@ -438,7 +438,7 @@ A reference field is resolved by the first of:
 
 So on `fmql query` and `fmql update`, `--resolver` sets the default resolver: in a `MATCH` relation, a field's binding in `WORKSPACE.md` wins over it, and `--resolver` resolves the fields with no binding. With `--follow` on `fmql query`, `--resolver` is also the resolver of the walk, so it wins over the field's binding there.
 
-On `fmql subgraph`, `--resolver` applies only to the walk of the `--follow` fields, where it wins over the field's binding. A `MATCH` relation in its query goes by the field's binding, then `fmql.default_resolver`, then `path`, and never by `--resolver`: with `parent` bound to `uuid`, `fmql subgraph 'MATCH (b)-[:parent]->(p) RETURN p' --follow parent --resolver slug` seeds the `parent` that `uuid` finds.
+On `fmql subgraph`, `--resolver` applies only to the walk of the `--follow` fields, where it wins over the field's binding. A `MATCH` relation in its query goes by the field's binding, then `fmql.default_resolver`, then `path`, and never by `--resolver`: with no binding for `parent` and no `fmql.default_resolver`, `fmql subgraph 'MATCH (a)-[:parent]->(b) RETURN b' --follow parent --resolver slug` resolves `parent: shared` by `path`, so when only a document with `slug: shared` would match, it seeds nothing.
 
 #### Keys
 

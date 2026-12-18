@@ -76,6 +76,16 @@ def test_set_preserves_quoted_numeric_string(tmp_path: Path) -> None:
     assert 'priority: "42"' in result
 
 
+# An edit deep-copies the frontmatter and writes all of it again, so each
+# untouched number and timestamp must keep the text it was written in.
+def test_set_keeps_hand_written_numbers_and_timestamps(tmp_path: Path) -> None:
+    untouched = "n: +12\nlow: -.Inf\nts: 2024-01-01t10:00:00.5\nplain: 2024-01-01 10:00:00\n"
+    _write(tmp_path, "x.md", f"---\n{untouched}---\nbody\n")
+    ws = Workspace(tmp_path)
+    plan_set(ws, ["x.md"], x=1).apply(confirm=False)
+    assert _read(tmp_path, "x.md") == f"---\n{untouched}x: 1\n---\nbody\n"
+
+
 def test_append_to_flow_list_preserves_flow_style(tmp_path: Path) -> None:
     text = "---\ntags: [a, b]\n---\nbody\n"
     _write(tmp_path, "x.md", text)
