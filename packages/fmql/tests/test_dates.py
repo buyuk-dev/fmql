@@ -12,24 +12,6 @@ def test_today_is_date():
     assert isinstance(today(), date)
 
 
-def test_resolve_plain_today():
-    assert resolve_sentinel("today") == today()
-
-
-def test_resolve_yesterday_tomorrow():
-    assert resolve_sentinel("yesterday") == today() - timedelta(days=1)
-    assert resolve_sentinel("tomorrow") == today() + timedelta(days=1)
-
-
-def test_resolve_offset_days():
-    assert resolve_sentinel("today-7d") == today() - timedelta(days=7)
-    assert resolve_sentinel("today+3d") == today() + timedelta(days=3)
-
-
-def test_resolve_offset_weeks():
-    assert resolve_sentinel("today-2w") == today() - timedelta(weeks=2)
-
-
 def test_now_is_datetime_like():
     n = now()
     assert n.year >= 2026 or n.year > 1970
@@ -52,6 +34,24 @@ def frozen_clock(monkeypatch):
     """Freeze the two functions through which `resolve_sentinel` reads the clock."""
     monkeypatch.setattr(dates, "now", lambda: _FROZEN_NOW)
     monkeypatch.setattr(dates, "today", lambda: _FROZEN_NOW.date())
+
+
+def test_resolve_plain_today(frozen_clock):
+    assert resolve_sentinel("today") == date(2026, 3, 14)
+
+
+def test_resolve_yesterday_tomorrow(frozen_clock):
+    assert resolve_sentinel("yesterday") == date(2026, 3, 13)
+    assert resolve_sentinel("tomorrow") == date(2026, 3, 15)
+
+
+def test_resolve_offset_days(frozen_clock):
+    assert resolve_sentinel("today-7d") == date(2026, 3, 7)
+    assert resolve_sentinel("today+3d") == date(2026, 3, 17)
+
+
+def test_resolve_offset_weeks(frozen_clock):
+    assert resolve_sentinel("today-2w") == date(2026, 2, 28)
 
 
 @pytest.mark.parametrize(
