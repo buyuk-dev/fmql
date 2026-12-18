@@ -16,3 +16,7 @@ build/
 # Local command output (logs, graph exports)
 *.log
 *.cyjs
+
+# Local secrets (dotenv) and the semantic index
+.env
+.fmql/
