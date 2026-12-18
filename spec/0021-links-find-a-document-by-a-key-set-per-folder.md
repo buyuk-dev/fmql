@@ -1,10 +1,10 @@
 ---
 id: '0021'
 title: 'Links find a document by a key field set per folder in WORKSPACE.md'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [links, resolvers]
 ac:
@@ -50,5 +50,5 @@ A key belongs to a folder because one workspace can number several kinds of docu
 ## Decisions
 
 - [x] A key is set per folder, in the `fmql` block of WORKSPACE.md.
-- [ ] A link tries a path first, then a file name, then the key, so every link that works today finds the same document.
-- [ ] Keys that read as the same whole number match, so specs whose ids are padded and quoted, such as `'0042'`, work as they are.
+- [x] A link tries a path first, then a file name, then the key, so every link that works today finds the same document.
+- [x] Keys that read as the same whole number match, so specs whose ids are padded and quoted, such as `'0042'`, work as they are.

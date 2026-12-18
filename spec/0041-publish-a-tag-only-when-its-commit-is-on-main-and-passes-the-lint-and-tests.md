@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0041'
 title: 'Publish a tag only when its commit is on main and passes the lint and tests'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, release, ci]
 ac:
@@ -32,4 +32,4 @@ These checks first run for real at the next tag push, which publishes to PyPI. B
 
 ## Decisions
 
-- [ ] A tag publishes only when its commit is on `main` and passes the lint and tests, because today a tag on any commit publishes untested code.
+- [x] A tag publishes only when its commit is on `main` and passes the lint and tests, because today a tag on any commit publishes untested code.

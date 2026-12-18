@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0022'
 title: 'Document and test the resolver order as the code applies it'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: ['0008']
 tags: [onboarding, tests, docs]
 ac:
@@ -47,4 +47,4 @@ With `--follow` on `fmql query`, `--resolver` is also the resolver for the call,
 
 ## Decisions
 
-- [ ] The code's order stands: `--resolver` sets a default, and a field's own binding in WORKSPACE.md is more specific, so it wins.
+- [x] The code's order stands: `--resolver` sets a default, and a field's own binding in WORKSPACE.md is more specific, so it wins.

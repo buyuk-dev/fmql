@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0039'
 title: 'Raise fmql-semantic''s lowest fmql version to the one its tests run on'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, semantic, packaging]
 ac:
@@ -25,4 +25,4 @@ fmql-semantic says it works with fmql 0.2 and later, but its tests only ever run
 
 ## Decisions
 
-- [ ] The lowest version is raised to what the tests run on, rather than tested in a CI job that installs fmql 0.2.
+- [x] The lowest version is raised to what the tests run on, rather than tested in a CI job that installs fmql 0.2.

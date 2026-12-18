@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0042'
 title: 'Say in the fmql README and skill that a WHERE cannot compare a field with a fixed date'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: ['0008', '0009']
 tags: [onboarding, docs]
 ac:
@@ -31,4 +31,4 @@ The README and the fmql skill say a WHERE can compare a field with an ISO date, 
 
 ## Decisions
 
-- [ ] The README follows the code and drops ISO dates. Adding date values to fmql's Cypher would be a spec of its own.
+- [x] The README follows the code and drops ISO dates. Adding date values to fmql's Cypher would be a spec of its own.

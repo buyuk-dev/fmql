@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0018'
 title: 'Add property tests for round trips, the two YAML readers and edits'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-15
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, tests]
 ac:

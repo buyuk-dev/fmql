@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0044'
 title: 'Make RETURN after SET show the values after the write'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, cypher]
 ac:
@@ -31,4 +31,4 @@ After a SET, `RETURN t.status` shows the value from before the write, while `RET
 
 ## Decisions
 
-- [ ] The code follows the README and Neo4j, so both RETURN shapes show the values after the write.
+- [x] The code follows the README and Neo4j, so both RETURN shapes show the values after the write.

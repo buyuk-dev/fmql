@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0019'
 title: 'Add opt-in live tests of the semantic backend against a real embedding model'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-15
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: ['0006', '0010', '0014', '0043']
 tags: [onboarding, tests, semantic]
 ac:
@@ -50,4 +50,4 @@ The repository must hold no key, no real provider URL and no model output. An Ol
 
 ## Decisions
 
-- [ ] The live runs use the local Ollama embedding model `nomic-embed-text`, so they need no key and cost nothing.
+- [x] The live runs use the local Ollama embedding model `nomic-embed-text`, so they need no key and cost nothing.
