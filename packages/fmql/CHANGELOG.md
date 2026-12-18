@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.4.0] - 2026-12-18
+
+### Changed (BREAKING)
+
+- `fmql subgraph` no longer takes `--diagnose`. It always prints resolver-mismatch warnings, since following links is the command's whole purpose. `query` and `update` keep `--diagnose`. See ADR 0018.
+- In a query that sets fields and returns them, such as `SET t.status = "archived" RETURN t.status`, `RETURN` shows the values after the write, not the ones before it. A dry run shows the values the write would give.
+- The path length `*..0` is refused, as `*0` already was.
+
+### Added
+
+- Wikilinks. In a body, `[[Note]]` and `[[Note|alias]]` become `mentions` edges. In frontmatter, a value or list item wholly inside `[[...]]` becomes an edge named after its field, without going through the field's resolver. A link finds its target by file name, or by its path from the workspace root with or without `.md`. A `#heading` or `^block` part links to the whole file. See ADR 0012.
+- Embeds. In a body, `![[Note]]` becomes an `embeds` edge, kept apart from `mentions`. An embed of a file that is not markdown, such as `![[image.png]]`, does not resolve. See ADR 0013.
+- Markdown inline links. In a body, `[text](path.md)` becomes a `mentions` edge alongside wikilinks. In frontmatter, a whole value `[label](path)` becomes an edge named after its field. The path is read from the linking file's folder, and a leading `/` reads it from the workspace root. Links to URLs, anchors alone and images are left out. See ADR 0014 and ADR 0015.
+- Directory links. A link ending in `/`, such as `[docs](docs/)`, finds the folder's index file: the first of the names in `fmql.directory_link_indexes` in `WORKSPACE.md`, by default `WORKSPACE.md`, `index.md`, then `README.md`. See ADR 0016.
+- `--diagnose` says why a markdown link did not resolve: `above_root`, `directory_no_index`, `missing_leading_slash` (with the `/path` that would resolve), `outside_workspace` or `unresolved`. See ADR 0017.
+- Keys. `fmql.keys` in `WORKSPACE.md` maps a folder to a field, such as `spec: id`. A wikilink such as `[[42]]` in a document of that folder then finds the document there whose `id` is 42, and `[[spec/42]]` names the folder as well. The new `key` resolver does the same for a frontmatter field, such as `fmql.resolvers.depends_on: key`. Keys that read as the same whole number match, so `42`, `'42'` and `'0042'` name one document. A `keys` that is not a mapping of folders to field names, or that names one folder twice, is refused when the workspace loads.
+- Packet ids from stdin. A `-` as the positional of `fmql query` reads packet ids, one per line, and `fmql update '<CYPHER>' -` limits the update to them. Each id is read as a path from the workspace root, and a path outside the workspace fails cleanly, so `fmql query --format paths | fmql query -` works from any folder. See ADR 0019.
+- `fmql serialize` takes `-w <workspace>`, as the other commands do. A file outside the workspace is then an error.
+- `--fast` on every command that reads or writes files, and `fast=True` in Python. Frontmatter is read and written with PyYAML on libyaml: several times quicker, with the same values, but a write keeps no comments, quoting or layout. Without it nothing changes. PyYAML (`pyyaml>=6.0`) is a new dependency.
+- `--strict` on every command that reads files, and `strict=True` in Python. A value shaped like a number or date that is not a valid one is an error, and a workspace scan skips its file with a warning.
+- A resolver-mismatch warning says how the field's values were seen, such as `observed as list[int] in 17 packet(s)`.
+- `fmql --help` points to `fmql describe -w <workspace>` for the fields and value types a workspace holds.
+
+### Fixed
+
+- A value shaped like a number or date that is not a valid one, such as `2024-13-45`, no longer stops the workspace scan. It is read as the text written, with a warning naming the file and the value.
+- Text search looks in each file's frontmatter as YAML. Before, it looked in a Python representation of it, and in empty text for every file after one it failed on.
+- A quoted string in a Cypher query may hold a keyword or a function name, such as `WHERE n.title = "CALL me"`, `WITH`, `UNION` or `min(`. Such queries were refused.
+- Error messages no longer name the removed `fmql cypher` or `:=`. `fmql update` with no `SET` or `REMOVE`, or with `RETURN` or `ORDER BY`, says to use `fmql query`. An `--option` value that starts with `[` or `{` is refused with a hint to quote it.
+
+### Documentation
+
+- The README, `docs/design.md`, `docs/plugins.md` and the examples README are corrected where they disagreed with the code. They now say that `*n` means one to `n` hops (Neo4j reads it as exactly `n`), which date forms Cypher accepts, and that a `WHERE` cannot compare a field with a fixed date.
+- The entries for earlier releases in this changelog are corrected where they were wrong when written.
+- The fmql agent skill (`packages/fmql/skills/fmql/`) covers semantic search in a reference file, in place of a separate fmql-semantic skill.
+
 ## [0.3.0] - 2026-05-04
 
 ### Removed (BREAKING)

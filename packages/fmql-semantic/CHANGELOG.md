@@ -2,21 +2,25 @@
 
 All notable changes to this package will be documented in this file.
 
-## [Unreleased]
+## [0.1.3] - 2026-12-18
 
 ### Changed
 
 - Requires `fmql` 0.3.0 or later (was 0.2 or later). The plugin was only tried on fmql 0.3.0 and later, so older versions were declared but never tested. It no longer needs anything added to fmql after the 0.3.0 release (it defines its own `ConfigError`). A plugin install with an older `fmql` now upgrades it.
-
-## [0.1.3] - 2026-05-18
-
-### Changed
-
 - Switched the SQLite backend from stdlib `sqlite3` to [`apsw`](https://github.com/rogerbinns/apsw). apsw ships pre-built wheels (macOS x86_64+arm64, Linux, Windows) linked against its own SQLite with `enable_load_extension()` always supported, removing the install caveat that excluded macOS system Python and many minimum-build Linux distro Pythons. A narrow compatibility shim (`fmql_semantic._sqlite`) keeps the rest of the code sqlite3-shaped. On-disk index format is unchanged; existing indexes remain readable.
+
+### Fixed
+
+- Semantic search no longer fails with `k value in knn query too large` when it asks for more than 4096 candidates, which sqlite-vec refuses. That happened on `fmql search -k` above 1024, and on `fmql query --search ... --index` with the semantic backend in any workspace of more than 1024 files. Dense search now asks for at most 4096.
+- `fmql search --backend semantic --index <file>` with a file that does not exist prints one `error:` line naming the file and exits with code 2, in place of a traceback.
 
 ### Removed
 
 - The "Python build must support loadable-extension `sqlite3`" install caveat from the README, plus the macOS + pyenv rebuild workaround. Both are obsolete now that apsw guarantees the loader.
+
+### Documentation
+
+- The README and `docs/fmql-semantic.md` are corrected where they disagreed with the CLI, such as how to build an index and the defaults of `-w` and `--index`. The design doc states the 4096 cap on candidates.
 
 ## [0.1.2] - 2026-04-21
 
