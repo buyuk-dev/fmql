@@ -48,8 +48,10 @@ What fmql's Cypher does that you might not expect:
 - **Labels are ignored.** `MATCH (t:Task)` matches every file, so an update on it edits the whole workspace. Filter on a field instead: `MATCH (t) WHERE t.type = "task"`.
 - **`count(t)` must be the only RETURN item.** `RETURN t.status, count(t)` fails. For counts per value, use `group_by` in [Python](#python).
 - **Missing and empty.** `IS NULL` matches a field that is missing or null. `IS EMPTY` matches one that is missing, null or empty (`""`, `[]` or `{}`). `IS NOT NULL` and `IS NOT EMPTY` match the rest.
+- **`<>` and `NOT IN` match files that lack the field.** `t.status <> "done"` also returns files with no `status`, so an update on it edits them too. Add `AND t.status IS NOT NULL` to leave them out.
 - `CONTAINS` finds a substring in a string, or an element in a list. `MATCHES` tests a regular expression. Inside a Cypher string, write a backslash twice.
 - `t.path`, `t.filename` and `t.slug` come from the file's path, unless the frontmatter has a field of that name.
+- **`t.id` reads the frontmatter `id` field**, which is empty for a file without one. `t._id` and `t._path` always give the path, so use them to name a file.
 
 ## Follow links
 
@@ -81,7 +83,7 @@ fmql query 'MATCH (a)-[:blocked_by*1..3]->(b) WHERE b.status <> "done" RETURN a,
 fmql query 'MATCH (a)-[:blocked_by*]->(a) RETURN a' -w ./proj
 ```
 
-The last query finds dependency cycles. A link that finds no file is dropped without a word. `--diagnose` reports them on stderr: one summary per link field, with a sample of the values that find no file and the resolver that would fit them, one line per wikilink or markdown link that finds no file or more than one, and one line per `key` value that finds more than one.
+The last query finds dependency cycles. Links in a file's body count too: a `[[wikilink]]` or markdown link becomes a `mentions` link, and `![[embed]]` an `embeds` link, as in `MATCH (a)-[:mentions]->(b)`. A link that finds no file is dropped without a word. `--diagnose` reports them on stderr: one summary per link field, with a sample of the values that find no file and the resolver that would fit them, one line per wikilink or markdown link that finds no file or more than one, and one line per `key` value that finds more than one.
 
 ## Edit
 
@@ -106,11 +108,11 @@ fmql update 'MATCH (t) WHERE t.assignee IS NOT NULL SET t.owner = t.assignee REM
 fmql update 'MATCH (t) WHERE t.archived IS NOT NULL SET t.archived = NOT t.archived' -w ./proj --dry-run
 ```
 
-- `+=` appends to a list, and makes the list if the field is missing.
+- `+=` appends to a list, and makes the list if the field is missing. A list value is appended as one nested element: `t.tags += ["p", "q"]` on `[a]` gives `[a, [p, q]]`. Append one value per `+=`, or `SET` the whole list.
 - `NOT` flips a boolean, or each element of a list of booleans. If any file it matches lacks the field or holds another type, the whole edit fails, so filter on the field first.
 - A rename is a `SET` and a `REMOVE`. The new key goes at the end of the frontmatter.
 - An edit keeps the frontmatter's comments and key order, and leaves the body alone. `--fast` is quicker, but rewrites the frontmatter without its comments and layout.
-- A `-` after the query limits the MATCH to the packet ids read from stdin, one per line, as `fmql query` and `fmql search` print them:
+- A `-` after the query limits the MATCH to the packet ids read from stdin, one per line, as `fmql query` and `fmql search` print them. `fmql search` keeps only 10 hits unless `-k` says more, so the pipe below edits at most 10 files:
 
 ```bash
 fmql search "auth rewrite" -w ./proj --format paths | fmql update 'MATCH (t) SET t.reviewed = false' - -w ./proj --dry-run
@@ -118,7 +120,7 @@ fmql search "auth rewrite" -w ./proj --format paths | fmql update 'MATCH (t) SET
 
 ## Search
 
-`fmql search` runs a search backend over the workspace. The default backend, `grep`, matches a literal string. `fmql query --search` keeps only the query's results that the search finds:
+`fmql search` runs a search backend over the workspace. The default backend, `grep`, matches a literal string, and ignores case. Its `--option` keys are `case_sensitive=true` and `regex=true`. `fmql query --search` keeps only the query's results that the search finds:
 
 ```bash
 fmql search "auth rewrite" -w ./proj
@@ -147,7 +149,7 @@ for packet in Query(ws).where(status="active", priority__gt=2):
     print(packet.id, packet.frontmatter)
 ```
 
-`where` takes `field__op=value`, with the ops `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `contains`, `icontains`, `startswith`, `endswith`, `matches`, `exists`, `not_empty`, `is_null` and `type`. `is_null` matches only an explicit null, unlike Cypher's `IS NULL`. `.set(...)` returns a plan that writes nothing: `.preview()` shows its diff, and `.apply(confirm=False)` writes it without asking.
+`where` takes `field__op=value`, with the ops `eq`, `ne`, `not` (an alias of `ne`), `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `contains`, `icontains`, `startswith`, `endswith`, `matches`, `exists`, `not_empty`, `is_null` and `type`. `is_null` matches only an explicit null, unlike Cypher's `IS NULL`. `.set(...)` returns a plan that writes nothing: `.preview()` shows its diff, and `.apply(confirm=False)` writes it without asking.
 
 `Query(ws).cypher("...")` takes only a query whose RETURN is a single variable, such as `RETURN t`, and gives a `Query` to go on with. For other RETURNs, `fmql.compile_cypher(text, ws)` gives the rows.
 

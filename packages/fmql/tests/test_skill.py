@@ -9,6 +9,7 @@ options; a placeholder such as `<command>` or `...` stands for any value.
 
 from __future__ import annotations
 
+import ast
 import re
 import shlex
 from pathlib import Path
@@ -22,6 +23,7 @@ from fmql.cli.main import app
 from fmql.cypher.compile import parse_cypher
 from fmql.cypher.executor import compile_cypher_ast
 from fmql.errors import CypherError
+from fmql.filters import _OPS
 from fmql.parser import parse_file
 
 SKILL_DIR = Path(__file__).resolve().parents[1] / "skills" / "fmql"
@@ -29,6 +31,8 @@ DOCS = [SKILL_DIR / "SKILL.md", SKILL_DIR / "references" / "semantic.md"]
 
 FENCE = re.compile(r"^```(\w*)\n(.*?)^```", re.M | re.S)
 INLINE_COMMAND = re.compile(r"`(fmql\b[^`\n]*)`")
+WHERE_OPS = re.compile(r"`where` takes `field__op=value`, with the ops (.*?)\.", re.S)
+RESULT_COMMENT = re.compile(r"^# (\{.*\})$", re.M)
 INLINE_FLAG = re.compile(r"`(--[a-z][a-z-]*)")
 PLACEHOLDER = re.compile(r"<[^>]*>|\.\.\.|…")
 
@@ -170,3 +174,35 @@ def test_inline_flags_exist(doc: Path):
     known = set().union(*(_options(_command(name)) for name in names))
     unknown = set(INLINE_FLAG.findall(_prose(doc))) - known
     assert not unknown, f"no fmql command has the options {sorted(unknown)}"
+
+
+def _python_blocks() -> list[str]:
+    body = DOCS[0].read_text(encoding="utf-8")
+    return [code for lang, code in FENCE.findall(body) if lang == "python"]
+
+
+def test_python_blocks_run_and_show_their_results(tmp_path: Path):
+    """The Python section runs against a small workspace, and its result comment is true."""
+    (tmp_path / "note.md").write_text("---\ntype: note\nstatus: active\npriority: 3\n---\n")
+    (tmp_path / "b.md").write_text("---\ntype: task\nstatus: todo\npoints: 3\n---\n")
+    (tmp_path / "c.md").write_text("---\ntype: task\nstatus: done\npoints: 2\n---\n")
+    blocks = _python_blocks()
+    assert blocks, "SKILL.md has no python block"
+    scope: dict = {}
+    for code in blocks:
+        tree = ast.parse(code.replace("./proj", str(tmp_path)))
+        last = tree.body[-1]
+        if isinstance(last, ast.Expr):  # the block ends in a value its comment shows
+            exec(compile(ast.Module(tree.body[:-1], []), "SKILL.md", "exec"), scope)
+            result = eval(compile(ast.Expression(last.value), "SKILL.md", "eval"), scope)
+            (comment,) = RESULT_COMMENT.findall(code)
+            expected = ast.literal_eval(comment)
+            assert result == expected
+        else:
+            exec(compile(tree, "SKILL.md", "exec"), scope)
+
+
+def test_where_op_list_is_the_ops_the_filters_module_accepts():
+    (listing,) = WHERE_OPS.findall(DOCS[0].read_text(encoding="utf-8"))
+    named = set(re.findall(r"`(\w+)`", listing))
+    assert named == set(_OPS)

@@ -42,8 +42,8 @@ The backend's settings are `--option KEY=VALUE` keys of `fmql index` and `fmql s
 | Key | Variable | Commands | Default | What it does |
 |---|---|---|---|---|
 | `model` | `FMQL_EMBEDDING_MODEL` | index, search | none | LiteLLM embedding model |
-| `api_base` | `FMQL_EMBEDDING_API_BASE` | index, search | none | provider URL, such as a local Ollama |
-| `api_key` | `FMQL_EMBEDDING_API_KEY` | index, search | none | key, if not in the provider's own variable |
+| `api_base` | `FMQL_EMBEDDING_API_BASE` | index, search | none | provider URL, such as a local Ollama. The reranker call gets it too |
+| `api_key` | `FMQL_EMBEDDING_API_KEY` | index, search | none | key, if not in the provider's own variable. The reranker call gets it too |
 | `env` | | index, search | none | dotenv file to load |
 | `batch_size` | `FMQL_EMBEDDING_BATCH_SIZE` | index | 100 | texts per embedding call |
 | `concurrency` | `FMQL_EMBEDDING_CONCURRENCY` | index | 4 | embedding calls at once |
@@ -54,8 +54,8 @@ The backend's settings are `--option KEY=VALUE` keys of `fmql index` and `fmql s
 | `reranker_top_n` | `FMQL_RERANKER_TOP_N` | search | 50 | how many fused candidates the reranker sorts, and the most hits a reranked search returns |
 | `no_rerank` | | search | false | skip reranking |
 | `rerank_required` | | search | false | fail when the rerank call fails |
-| `dense_only` | | search | false | embeddings only |
-| `sparse_only` | | search | false | BM25 only, with no embedding call |
+| `dense_only` | | search | false | embeddings only. Not with `sparse_only`: both together is an error |
+| `sparse_only` | | search | false | BM25 only, with no embedding call. Not with `dense_only` |
 | `fetch_k` | | search | 4 × `-k`, at least 50 | candidates each retriever returns |
 
 ## How search ranks
@@ -75,6 +75,8 @@ The backend's settings are `--option KEY=VALUE` keys of `fmql index` and `fmql s
 
 Setting a reranker model, with `--option reranker_model=...` or `FMQL_RERANKER_MODEL`, turns reranking on for every hybrid search. A reranked search returns at most `reranker_top_n` hits, 50 by default, whatever `-k` asks for: for more, raise `reranker_top_n` too. Nothing else forces it: there is no flag or key that turns it on without a model. `no_rerank=true` turns it off for one search, and `dense_only` and `sparse_only` searches are never reranked. If the rerank call fails, the search warns and returns the fused order; `rerank_required=true` makes that an error.
 
+The reranker is sent `api_base` and `api_key` too, the embedding model's, so a reranker on another provider needs its key in that provider's own variable and no `api_base` or `api_key` set, or it gets the wrong ones.
+
 Reranking helps when only the top few hits are used. It costs one more call per search.
 
 ```bash
@@ -84,7 +86,7 @@ fmql search "OAuth2RefreshToken" --backend semantic -w ./notes --option sparse_o
 
 ## With other commands
 
-Pass the top hits on with `fmql search -k N --format paths` and a pipe. Do not use `fmql query --search ... --index semantic` to narrow a query. It asks the backend for as many hits as the workspace has files, so:
+`fmql search` keeps 10 hits unless `-k` says more, so a pipe from it carries at most 10 files. Pass the top hits on with `fmql search -k N --format paths` and a pipe. Do not use `fmql query --search ... --index semantic` to narrow a query. It asks the backend for as many hits as the workspace has files, so:
 
 - dense search ranks every file, so a hybrid or `dense_only` search keeps every result;
 - with a reranker model, it keeps only the results among the `reranker_top_n` files the reranker ranks highest;
