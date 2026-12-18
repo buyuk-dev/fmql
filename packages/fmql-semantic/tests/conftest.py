@@ -10,6 +10,7 @@ import sys  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
+import typer.rich_utils  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -27,6 +28,18 @@ if not probe_extension_support():
 from fakes.provider import Recording, fake_aembedding, fake_arerank  # noqa: E402
 
 from fmql.workspace import Workspace  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _plain_help(monkeypatch):
+    """Keep help and error messages plain, whatever the environment.
+
+    Typer styles them when GITHUB_ACTIONS, FORCE_COLOR or PY_COLORS is set, as on CI,
+    and its escape codes split option names such as `--fast`. It reads those variables
+    once, when it first formats help, so setting them here would come too late: this
+    sets what it decided instead.
+    """
+    monkeypatch.setattr(typer.rich_utils, "FORCE_TERMINAL", False)
 
 
 @pytest.fixture(autouse=True)

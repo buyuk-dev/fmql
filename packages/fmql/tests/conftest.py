@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any, Callable
 
 import pytest
+import typer.rich_utils
 from hypothesis import settings
 from ruamel.yaml import YAML
 
@@ -30,6 +31,18 @@ def _search_registry_cache_reset():
     _clear_search_cache()
     yield
     _clear_search_cache()
+
+
+@pytest.fixture(autouse=True)
+def _plain_help(monkeypatch):
+    """Keep help and error messages plain, whatever the environment.
+
+    Typer styles them when GITHUB_ACTIONS, FORCE_COLOR or PY_COLORS is set, as on CI,
+    and its escape codes split option names such as `--fast`. It reads those variables
+    once, when it first formats help, so setting them here would come too late: this
+    sets what it decided instead.
+    """
+    monkeypatch.setattr(typer.rich_utils, "FORCE_TERMINAL", False)
 
 
 @pytest.fixture(autouse=True)

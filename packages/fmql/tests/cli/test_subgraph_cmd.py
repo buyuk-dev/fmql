@@ -379,3 +379,20 @@ def test_subgraph_resolver_does_not_reach_a_match_relation(tmp_path: Path, write
     )
     assert out["nodes"] == [{"id": "a.md"}]
     assert out["edges"] == []
+
+
+# With no binding for `parent`, a MATCH relation falls back to `path`, which
+# finds no `shared.md`, so nothing is seeded; were --resolver its default, slug
+# would seed c.md.
+def test_subgraph_resolver_is_not_a_match_default(tmp_path: Path):
+    (tmp_path / "b.md").write_text("---\nparent: shared\n---\n", encoding="utf-8")
+    (tmp_path / "c.md").write_text("---\nslug: shared\n---\n", encoding="utf-8")
+    out = _subgraph_ids(
+        tmp_path,
+        "MATCH (a)-[:parent]->(b) RETURN b",
+        "--follow",
+        "parent",
+        "--resolver",
+        "slug",
+    )
+    assert out == {"nodes": [], "edges": []}

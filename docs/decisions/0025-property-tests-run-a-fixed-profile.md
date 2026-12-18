@@ -21,10 +21,10 @@ Each counterexample found is kept on its test as an `@example`, with a comment t
 - The YAML shape writes the body as a `|` block (README), and YAML reads each line break in a block as LF, so a CRLF body comes back with LF line endings.
 - The round-trip writer's own spellings of hand-written values (a null written empty, a boolean in lowercase, a tab in single-quoted text, an escape in double-quoted text, a list or mapping in a list item), kept as examples and listed in [ADR 0035](0035-hand-written-values-keep-their-text-on-write.md).
 
-The documents are built from parts (byte order mark, line endings, no, empty or mapping frontmatter, body lines with fences in them), with the mapping written by the round-trip writer. The readers test writes its own block YAML instead, so its scalars are plain: a writer would quote the text that looks like a number, date, boolean or null, and neither reader would have to resolve it.
+The documents are built from parts (byte order mark, line endings, no, empty or mapping frontmatter, body lines with fences in them), with the mapping written by the round-trip writer. The round-trip property also draws hand-written frontmatter (ADR 0035), so it builds its documents both from the writer's output and from hand-written values. The readers test writes its own block YAML instead, so its scalars are plain: a writer would quote the text that looks like a number, date, boolean or null, and neither reader would have to resolve it.
 
 ## Consequences
 
 - A run that passes once passes again on the same code; a new counterexample shows up only when the code, a test, Hypothesis or Python changes.
 - 100 examples per test is a sample, not a proof: a rarer counterexample is left for an `fmql-wide` run to find. A wider run, of 1500 examples per test, found the readers' order of invalid values to differ (kept as an example; the test compares them as a multiset, since their order is not part of the contract).
-- The expected failure passes the suite until it is fixed; once it is, Hypothesis fails its example as passing unexpectedly, and the mark and the filter in its test come off.
+- The expected failures pass the suite until they are fixed; once one is, Hypothesis fails its example as passing unexpectedly, and the mark and the filter in its test come off.
