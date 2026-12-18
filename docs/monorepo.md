@@ -1,6 +1,6 @@
 # fmql Monorepo — Quick Spec
 
-**What:** Convert the `fmql` repo to host multiple related packages. First one stays `fmql` (core). Next one will be `fmql-semantic`. More may follow.
+**What:** Convert the `fmql` repo to host multiple related packages. First one stays `fmql` (core). The second, `fmql-semantic`, has been released: its first release was tagged `semantic-v0.1.0`. More may follow.
 
 **Why:** Protocol evolution between core and plugins is easier when they live in one repo. One CI, one set of tooling, atomic cross-package changes.
 
@@ -15,7 +15,7 @@ fmql/                       # repo root (github.com/buyuk-dev/fmql)
 │   │   ├── README.md       # shipped to PyPI as fmql's package description
 │   │   ├── CHANGELOG.md
 │   │   └── pyproject.toml
-│   └── fmql-semantic/      # plugin, lands in a later release
+│   └── fmql-semantic/      # plugin, released on its own tags (semantic-v*)
 │       ├── README.md       # shipped to PyPI as fmql-semantic's description
 │       ├── CHANGELOG.md
 │       └── pyproject.toml
@@ -63,14 +63,14 @@ Two kinds, distinct purposes:
 
 Use GitHub labels to tag issues by package (`package:core`, `package:semantic`). Users filing from the wrong PyPI page get redirected via labels, not asked to re-file elsewhere.
 
-## Migration
+## Migration (done)
 
-One-time work, done when `fmql-semantic` is ready to ship:
+One-time work, done when `fmql-semantic` was ready to ship. Every step below is done; this list is the record of it:
 
-1. Move current `fmql` source into `packages/fmql/` using `git mv` to preserve history across the rename.
-2. Add top-level workspace config and monorepo README.
-3. Adopt the `core-v*` tag convention; document that old `v*` tags are historical.
-4. Add `packages/fmql-semantic/` alongside.
-5. We need to update `CI workflows accordingly, and ensure that repo settings (branch protections, tags rulesets, etc) are updated to reflect tagging convention changes.
+1. Moved the `fmql` source into `packages/fmql/` with `git mv`, to keep its history across the rename.
+2. Added the top-level workspace config and monorepo README.
+3. Adopted the `core-v*` tag convention; the old `v*` tags are historical.
+4. Added `packages/fmql-semantic/` alongside.
+5. Updated the CI workflows to the new tags (`publish-core.yml` publishes on `core-v*`, `publish-semantic.yml` on `semantic-v*`), along with the repo settings (branch protections, tag rulesets) that follow the tagging convention.
 
-Nothing changes for existing users installing the current `fmql` package. Next release tagged `core-v0.2.0` lands on PyPI identically to how current releases do.
+Nothing changed for existing users installing the `fmql` package: the first release under the new tags, `core-v0.2.0`, landed on PyPI the same way earlier releases did, and `fmql-semantic` followed as `semantic-v0.1.0`.

@@ -9,7 +9,7 @@ A schemaless query engine and editor for directories of frontmatter (markdown + 
 
 Point it at any directory of markdown/YAML files. Query with filters, traversal, aggregation, and graph patterns. Edit properties across single files or entire result sets. No configuration, no schema, no setup.
 
-![fmql in motion: cat a frontmatter task file, then run a Cypher-shaped `fmql update` to bulk-tag tech-debt candidates with a diff preview.](https://raw.githubusercontent.com/buyuk-dev/fmql/main/packages/fmql/docs/hero.gif)
+![fmql in motion: open a frontmatter task file with `bat`, run a semantic `fmql search` and pick tech-debt candidates from its results with `fzf`, run an `fmql update` that adds a `tech-debt` tag to them, showing its diff and confirm prompt, then review the change with `git diff`.](https://raw.githubusercontent.com/buyuk-dev/fmql/main/packages/fmql/docs/hero.gif)
 
 ## Installation
 
@@ -36,7 +36,7 @@ pipx inject fmql fmql-semantic    # example: add the semantic search backend
 ```bash
 git clone https://github.com/buyuk-dev/fmql.git
 cd fmql
-uv sync                    # or: pip install -e '.[dev]'
+uv sync --group dev        # every package in the workspace, plus the dev tools
 ```
 
 Requires Python 3.11+.
@@ -113,12 +113,13 @@ Official plugins live alongside core in the [fmql monorepo](https://github.com/b
 | `list-backends` | Enumerate discovered search backends | `fmql list-backends` |
 | `serialize` | Emit a single document as `{header, body}` JSON or YAML | `fmql serialize notes/today.md --format json` |
 | `deserialize` | Reconstruct markdown from `{header, body}` on stdin | `cat doc.json \| fmql deserialize --format json > notes/today.md` |
+| `version` | Print the fmql version | `fmql version` |
 
 Workspace commands (`query`, `describe`, `update`, `subgraph`, `search`, `index`) take `--workspace/-w ROOT` (default: cwd). `serialize` optionally accepts `-w` to enforce that the positional path lives inside the given workspace; without `-w` it opens the file directly. `deserialize` reads a single markdown document from stdin and takes no workspace flag. There are no longer any `set / append / remove / rename / toggle` commands — bulk edits go through `fmql update` with a Cypher pattern (see [Editing via update](#editing-via-update)).
 
 ### Workspace-relative paths everywhere
 
-CLI paths are workspace-relative on every surface — positional args, paths piped on stdin, and packet ids emitted on stdout. The same normalization rule applies in all three spots: an absolute path inside the workspace is rewritten as a workspace-relative POSIX string, an absolute path outside errors cleanly, and a relative path is resolved against the current cwd before being rewritten. This lets you pipe path lists between commands regardless of where each command is run from.
+CLI paths are workspace-relative on every surface — positional args, paths piped on stdin, and packet ids emitted on stdout. An absolute path inside the workspace is rewritten as a workspace-relative POSIX string, and an absolute path outside errors cleanly. A relative path is read in the frame of where it came from: a relative path read on stdin (as by `fmql query -` or `fmql update '…' -`) is taken from the workspace root, the same frame as the packet ids fmql emits, while a relative path given on the command line to `fmql serialize -w` is taken from the current folder, as the shell would. This lets you pipe path lists between commands regardless of where each command is run from.
 
 ```bash
 # `-` as the positional reads packet ids (one per line) from stdin
@@ -291,7 +292,7 @@ Pseudo-fields are read-only: `SET t._path = ...` and `REMOVE t._id` are rejected
 |---|---|
 | `SET t.field = expr` | Replace the field with `expr`. |
 | `SET t.field += expr` | Append `expr` to the existing list, or initialize to `[expr]` when the field is absent. **Differs from Neo4j**: Cypher's `+=` is map-merge at the node level (`SET n += {prop: value}`); fmql's is list-append at the property level. See [Cypher subset — divergences from Neo4j](#cypher-subset--divergences-from-neo4j). |
-| `SET t.field = expr1 + expr2` | Binary `+`. `list + list` extends; `list + scalar` appends; `scalar + list` prepends; `string + string` and `number + number` concat / add. Mixed types (e.g. `string + number`) raise a per-packet error; `None` on either side yields `None`. Against an absent field, `SET t.tags = t.tags + "x"` is a per-packet error — initialize-when-absent is unique to `+=`. |
+| `SET t.field = expr1 + expr2` | Binary `+`. `list + list` extends; `list + scalar` appends; `scalar + list` prepends; `string + string` and `number + number` concat / add. A missing or null value on either side gives null, so against an absent field `SET t.tags = t.tags + "x"` writes an empty `tags:` (null), not `["x"]` — initialize-when-absent is unique to `+=`. Only two values of mismatched types, such as `string + number` (a boolean adds only to a list), are an error, and only for that document: it is skipped and the other documents are still written. |
 | `SET t.field = NOT t.field` | Boolean toggle (broadcasts element-wise over lists). |
 | `SET t.field = [x IN t.list WHERE pred (\| projection)?]` | Neo4j-style list comprehension. Use it to filter or project list-valued fields. |
 
@@ -326,7 +327,7 @@ The chosen direction for these divergences is captured in [`docs/decisions/0008-
 
 For queries that should also run on Neo4j, prefer binary `+` over `+=`:
 
-- `SET t.tags = t.tags + "x"` (fmql ↔ Neo4j) — extends a list-valued field. Requires the field to already be a list; absent fields raise a per-packet error.
+- `SET t.tags = t.tags + "x"` (fmql ↔ Neo4j) — extends a list-valued field. On a document with no `tags` it writes an empty `tags:` (null, since a missing value plus anything is null); use `+=` when the field should be initialized.
 - `SET t.tags = t.tags + t.extras` (fmql ↔ Neo4j) — extends with another list. fmql's `+=` would *nest* the RHS as a single element; `+` matches Neo4j's extend semantics.
 - `SET t.tags += "x"` (fmql only) — append-or-initialize. Neo4j has no equivalent at property level. Keep this when the initialize-when-absent ergonomic matters more than portability.
 
@@ -520,7 +521,8 @@ Composes with the rest of the resolution rules:
   above-root link.
 
 If no configured name matches a file inside the directory, the link dangles
-with a generic "matches no packet" warning. Add a file with one of the
+with the `directory_no_index` warning, which names the directory and the index
+filenames tried (see [Diagnostic kinds](#diagnostic-kinds)). Add a file with one of the
 configured names or extend `directory_link_indexes` to pick up another
 convention. Specifying `directory_link_indexes: [index.md]` flips the
 precedence and ignores `WORKSPACE.md` entirely. See
@@ -606,7 +608,7 @@ All edits go through `fmql update` (or `fmql query` if you also need `RETURN`). 
 
 ```bash
 # Bulk migration with diff + confirm prompt
-fmql update 'MATCH (t) WHERE t.status != "done" AND t.due_date < today() SET t.status = "escalated"' -w ./project
+fmql update 'MATCH (t) WHERE t.status != "done" AND t.due_date < today+0d SET t.status = "escalated"' -w ./project
 
 # Preview without writing
 fmql update 'MATCH (t) SET t.status = "done"' -w ./project --dry-run
@@ -628,7 +630,7 @@ plan.apply(confirm=False)   # write
 
 **Safety model.** Bulk edits print a unified diff and prompt before writing. `--dry-run` shows the diff without writing; `--yes` skips the prompt. The prompt reopens `/dev/tty` so it survives output redirection — on systems without a tty (CI, containers), pass `--yes`.
 
-**Formatting.** fmql re-emits edited YAML with 2-space mapping indent and 4-space sequence offset (ruamel defaults with explicit offset). Files that don't conform can still be parsed; only edited files are re-emitted, and untouched keys round-trip byte-for-byte.
+**Formatting.** fmql re-emits edited YAML with a mapping indent of 2, a sequence indent of 4 and a dash offset of 2 (ruamel.yaml's `indent(mapping=2, sequence=4, offset=2)`), so a list item is written as `  - item`. Files that don't conform can still be parsed; only edited files are re-emitted, and untouched keys round-trip byte-for-byte.
 
 ### Fast reads and writes
 
@@ -745,7 +747,7 @@ After `pip install`, `fmql list-backends` will pick it up and `fmql search "text
 ## Development
 
 ```bash
-uv sync --extra dev
+uv sync --group dev
 make test    # run pytest
 make lint    # ruff + black --check
 make cov     # pytest with coverage (fails under 84%)

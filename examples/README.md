@@ -5,9 +5,10 @@ Each subdirectory is a self-contained vault — point fmql at it with `-w`.
 
 ## vault_1 — wikilinks sampler
 
-A tiny vault that exercises every wikilink shape fmql understands. Six notes
-arranged as a fictional startup's knowledge base: an `Index`, two people under
-`team/`, two projects under `projects/`, and one decision under `decisions/`.
+A tiny vault that exercises a sample of the wikilink shapes fmql understands,
+the ones listed below. Six notes arranged as a fictional startup's knowledge
+base: an `Index`, two people under `team/`, two projects under `projects/`, and
+one decision under `decisions/`.
 
 What it demonstrates:
 
@@ -35,7 +36,7 @@ fmql query "MATCH (a)-[:contributors]->(b) RETURN a, b" -w examples/vault_1
 fmql query "MATCH (a)-[:relates_to]->(b) RETURN a, b" -w examples/vault_1
 
 # Walk one hop out from Index along mentions
-fmql query "MATCH (n) WHERE n._id = 'Index.md' RETURN n" \
+fmql query 'MATCH (n) WHERE n._id = "Index.md" RETURN n' \
   --follow mentions --depth 1 -w examples/vault_1
 
 # Surface the dangling [[Ghost]] link

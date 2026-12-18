@@ -24,7 +24,7 @@ A Python package + CLI that treats a directory of frontmatter files the way Mong
 
 - **Cypher-compatible query language.** Patterns, predicates, traversal, aggregation, and bulk edits all share one grammar — a Cypher subset. There's no separate "filter DSL" sitting alongside it; `MATCH (t) WHERE t.x = "y" RETURN t` is the canonical filter form, and `MATCH (a)-[:f*]->(b)` extends naturally into multi-hop graph patterns and cycle detection.
 
-- **Pluggable search indexes.** Minimal protocol: `search(query: str) -> Iterable[PacketId]`. Register any index (semantic, full-text, custom). Without one, falls back to text scan. Keeps the core dependency-free.
+- **Pluggable search backends.** A backend is either a scan backend, which reads the workspace at query time and needs no build step, or an indexed backend, which builds a persistent index (`fmql index`) and answers queries from it. fmql finds backends through the `fmql.search_index` entry points, so installing a package is the only registration step. fmql ships one backend, `grep`, a text scan and the default; semantic search is the separate `fmql-semantic` package. Keeps search dependencies out of the core.
 
 - **Edit operations on files.** Set, remove, rename, and append to frontmatter properties — on individual files or across query result sets. Edits are surgical: they modify only the YAML frontmatter block, preserving the body content, formatting, and comments. Query results pipe directly into edit operations, enabling bulk mutations like "set status to 'escalated' on all overdue tasks."
 
@@ -51,8 +51,9 @@ q.where(uuid="abc-123").follow("blocked_by", direction="reverse")
 # aggregation
 q.where(type="task", in_sprint="sprint-3").group_by("status").count()
 
-# combine with search
-q.where(type="task").search("indemnification clauses", index="semantic")
+# combine with search (default backend: grep, a text scan;
+# index="semantic" once fmql-semantic is installed and its index built)
+q.where(type="task").search("indemnification clauses")
 
 # graph pattern (Cypher subset) for the rare complex case
 q.cypher("MATCH (a)-[:blocked_by*]->(a) RETURN a")  # cycle detection
@@ -61,42 +62,53 @@ q.cypher("MATCH (a)-[:blocked_by*]->(a) RETURN a")  # cycle detection
 CLI:
 
 ```bash
-fmql query ./project 'status = "active" AND priority > 2'
-fmql query ./project 'type = "task"' --follow blocked_by --depth 3
-fmql describe ./project   # show observed fields, types, inconsistencies
+fmql query 'MATCH (t) WHERE t.status = "active" AND t.priority > 2 RETURN t' -w ./project
+fmql query 'MATCH (t) WHERE t.type = "task" RETURN t' --follow blocked_by --depth 3 -w ./project
+fmql describe -w ./project   # show observed fields, types, inconsistencies
 ```
 
 ## Edit Examples
 
-Single-file operations:
+Single-file operations — parse the file, edit its frontmatter, write it back (from the shell, run `fmql update` on the file's path, as in the CLI examples below):
 
 ```python
-from fmql import File
+from pathlib import Path
+from fmql import parse_file, serialize
 
-f = File("./project/tasks/task-42.md")
+path = Path("./project/tasks/task-42.md")
+packet = parse_file(path)
+fm = packet.frontmatter
 
-f.set(status="escalated")                 # set a property
-f.set(priority=1, assigned_to="alice")    # set multiple
-f.remove("temp_notes")                    # remove a property
-f.rename(assignee="assigned_to")          # rename a property
-f.append(tags="urgent")                   # append to a list
-f.toggle("flagged")                       # toggle a boolean
+fm["status"] = "escalated"                # set a property
+fm.update(priority=1, points=5)           # set multiple
+del fm["temp_notes"]                      # remove a property
+fm["assigned_to"] = fm.pop("assignee")    # rename a property
+fm["tags"].append("urgent")               # append to a list
+fm["flagged"] = not fm["flagged"]         # toggle a boolean
+
+path.write_text(serialize(packet), encoding="utf-8", newline="")
 ```
 
-Bulk operations — query results pipe into edits:
+A `Workspace` reads its files when it is created, so call `ws.rescan()` after writing a file this way; otherwise a later edit through `q` works from the old values and undoes this one.
+
+Bulk operations — query results pipe into edits. `.set()`, `.append()` and `.remove()` (like `.rename()` and `.toggle()`) return an `EditPlan`, which writes nothing until it is applied. `plan.preview()` shows the diff; `plan.apply()` writes the files. `apply()` asks for confirmation on the terminal; `confirm=False` skips the prompt.
 
 ```python
+from fmql import today
+
 # escalate all overdue open tasks
-q.where(status__not_in=["done"], due_date__lt=today).set(status="escalated")
+plan = q.where(status__not_in=["done"], due_date__lt=today()).set(status="escalated")
+print(plan.preview())      # nothing written yet
+plan.apply(confirm=False)
 
 # tag everything in a dependency chain
-q.where(uuid="task-42").follow("blocked_by", depth="*").append(tags="blocked-chain")
+q.where(uuid="task-42").follow("blocked_by", depth="*").append(tags="blocked-chain").apply(confirm=False)
 
 # remove a deprecated field from all files
-q.all().remove("old_field")
+q.all().remove("old_field").apply(confirm=False)
 
 # move a sprint's tasks to the next sprint
-q.where(in_sprint="sprint-3", status__not="done").set(in_sprint="sprint-4")
+q.where(in_sprint="sprint-3", status__not="done").set(in_sprint="sprint-4").apply(confirm=False)
 ```
 
 CLI (every edit goes through `fmql update` with a Cypher pattern):
@@ -108,7 +120,7 @@ fmql update 'MATCH (t) WHERE t.path = "tasks/task-42.md" REMOVE t.temp_notes' -w
 fmql update 'MATCH (t) WHERE t.path = "tasks/task-42.md" SET t.assigned_to = t.assignee REMOVE t.assignee' -w ./project
 
 # bulk
-fmql update 'MATCH (t) WHERE t.status != "done" AND t.due_date < today() SET t.status = "escalated"' -w ./project
+fmql update 'MATCH (t) WHERE t.status != "done" AND t.due_date < today+0d SET t.status = "escalated"' -w ./project
 fmql update 'MATCH (t) WHERE t.in_sprint = "sprint-3" SET t.tags += "migrated"' -w ./project
 fmql update 'MATCH (t) REMOVE t.old_field' -w ./project
 ```
@@ -138,14 +150,14 @@ Queries that matter daily:
 - What's blocked — `where(blocked_by__not_empty=True).follow("blocked_by")`
 - Sprint progress — `where(in_sprint="sprint-3").group_by("status").aggregate(count=Count(), points=Sum("points"))`
 - Dependency chain — `where(uuid="task-42").follow("blocked_by", depth="*")`
-- What's slipping — `where(status__not_in=["done"], due_date__lt=today)`
+- What's slipping — `where(status__not_in=["done"], due_date__lt=today())`
 
 Edits that matter daily:
 
 - Close a task — `fmql update 'MATCH (t) WHERE t.path = "tasks/task-42.md" SET t.status = "done"' -w ./project`
-- Escalate overdue — `q.where(status__not_in=["done"], due_date__lt=today).set(status="escalated")`
-- Reassign someone's tasks — `q.where(assigned_to="bob").set(assigned_to="alice")`
-- Move incomplete work to next sprint — `q.where(in_sprint="sprint-3", status__not="done").set(in_sprint="sprint-4")`
+- Escalate overdue — `q.where(status__not_in=["done"], due_date__lt=today()).set(status="escalated").apply(confirm=False)`
+- Reassign someone's tasks — `q.where(assigned_to="bob").set(assigned_to="alice").apply(confirm=False)`
+- Move incomplete work to next sprint — `q.where(in_sprint="sprint-3", status__not="done").set(in_sprint="sprint-4").apply(confirm=False)`
 
 ## Package Shape
 
@@ -153,9 +165,9 @@ Edits that matter daily:
 - **CLI** for terminal use and scripting.
 - **Library** for embedding in larger systems.
 - `describe` command for workspace introspection — shows all observed fields, their types across files, inconsistencies.
-- Optional `fmql[semantic]`, `fmql[sqlite]` extras for index backends.
-- MIT licensed, designed for open-source release.
+- Search backends beyond `grep` are separate packages that register through the `fmql.search_index` entry points: `pip install fmql-semantic` adds the `semantic` backend.
+- MIT licensed, open source.
 
 ## Status
 
-Design phase. Looking for feedback on the query model and API surface before implementation.
+Built and released. `fmql` is published on PyPI, and semantic search ships as the separate `fmql-semantic` package. The examples above show the API as built; each package's CHANGELOG records what each release changed.

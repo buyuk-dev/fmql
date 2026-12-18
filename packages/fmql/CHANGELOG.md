@@ -29,11 +29,11 @@
 - Cypher backtick-quoted identifiers for hyphenated frontmatter keys (e.g. `` n.`org-type` ``). Resolves [#15](https://github.com/buyuk-dev/fmql/issues/15).
 - Cypher `LIMIT N` clause and `--limit` flag on `fmql query`.
 - Cypher `WHERE` extensions: `NOT IN`, `IS NOT NULL`, and the bare `null` literal.
-- String and number literals as items in Cypher `RETURN` (e.g. `RETURN t, "active" AS status`).
-- Cypher pseudo-fields `_id` and `_path` on packets (resolver-aware id and workspace-relative path), available in `MATCH`/`WHERE`/`SET`/`RETURN`/`ORDER BY`. Virtual properties `t.path`, `t.filename`, `t.slug` likewise available.
+- String and number literals as items in Cypher `RETURN` (e.g. `RETURN t, "active"`).
+- Cypher pseudo-fields `_id` and `_path` on packets (`_id` is another name for `_path`, the document's path from the workspace root), available in `MATCH`/`WHERE`/`SET`/`RETURN`/`ORDER BY`. Virtual properties `t.path`, `t.filename`, `t.slug` likewise available.
 - `fmql serialize` / `fmql deserialize` commands for round-tripping a frontmatter document through a structured `{header, body}` JSON or YAML form. YAML round-trip is byte-identical for canonical inputs; JSON preserves keys/ordering/body but loses YAML-specific metadata.
 - `fmql.parse`, `fmql.parse_file`, `fmql.serialize` exposed at the top level of the `fmql` package.
-- `:=` JSON operator on `fmql update` for assigning JSON-decoded list/dict values (e.g. `SET t.tags := '["a", "b"]'`).
+- Cypher list literals in `SET` for assigning list values (e.g. `SET t.tags = ["a", "b"]`).
 - `IdResolver` builtin (registered as `id`) — matches on the `id` frontmatter field with int/str cross-coercion. Fixes silent empty-edge results for the common numeric-id case (YAML coerces unquoted ints).
 - `WORKSPACE.md` `fmql:` config block: per-field resolver bindings via `fmql.resolvers.<field>: <name>`, optional `fmql.default_resolver`, and `fmql.diagnose: true` to enable diagnostics workspace-wide.
 - `--diagnose` flag on `query`, `subgraph` (default off): emits stderr warnings naming unresolved values, current resolver, and a suggested resolver. Resolver precedence on follow: explicit CLI `--resolver` > WORKSPACE.md per-field binding > default.
@@ -79,7 +79,7 @@
 
 ### Added
 
-- Search-backend plugin architecture. Third-party packages can register backends via the `fmql.search_index` entry-point group and implement `ScanSearch` or `IndexedSearch` from `fmql.search`. See [docs/plugins_arch.md](docs/plugins_arch.md).
+- Search-backend plugin architecture. Third-party packages can register backends via the `fmql.search_index` entry-point group and implement `ScanSearch` or `IndexedSearch` from `fmql.search`. See [docs/plugins.md](../../docs/plugins.md).
 - `fmql index WORKSPACE --backend NAME [--out LOCATION] [--filter QUERY] [--field FIELD] [--force] [--option KEY=VALUE] [--format text|json]` builds an index for indexed backends.
 - `fmql list-backends [--format text|json]` enumerates discovered backends.
 - `fmql search QUERY --backend NAME [--workspace PATH] [--index LOCATION] [-k N] [--format paths|json|rows] [--option KEY=VALUE]`.

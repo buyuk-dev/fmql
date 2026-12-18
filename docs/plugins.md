@@ -1,18 +1,18 @@
 # fmql Plugin Architecture — Implementation Spec
 
-Formalise the `SearchIndex` protocol, add `fmql index` and `fmql search` CLI commands, and wire up entry-point discovery so third-party packages can register backends without any change to fmql core.
+Formalise the two search protocols, `ScanSearch` and `IndexedSearch`, add `fmql index`, `fmql search` and `fmql list-backends` CLI commands, and wire up entry-point discovery so third-party packages can register backends without any change to fmql core.
 
 The deliverable is the plugin mechanism, not any particular backend. Core ships one backend: `grep`, which performs a text scan and builds no index. Real backends (`fmql-fts`, `fmql-semantic`, etc.) ship as separate packages.
 
 ## Design principles
 
-1. **One protocol, many backends.** Built-in and third-party backends are indistinguishable at the call site.
+1. **Two protocols, many backends.** Every backend implements `ScanSearch` or `IndexedSearch`. Built-in and third-party backends are indistinguishable at the call site.
 2. **Entry points, not config files.** Discovery happens via Python packaging metadata. `pip install` is the only registration step.
 3. **Zero non-stdlib dependencies added to core** for this feature.
 4. **Indexes are plugin-defined.** Each backend decides what an index is, where it lives, and how it's addressed. The user passes an opaque location string; the backend interprets it.
 5. **Fail gracefully.** Missing deps, missing config, or incompatible index versions produce actionable errors, not stack traces.
 
-## The protocol
+## The protocols
 
 Two protocols, because some backends have indexes and some don't. Forcing `build()` on scan-based backends is a lie.
 
@@ -112,7 +112,7 @@ class BackendInfo:
 
 - `build()` is idempotent. Rebuilding an unchanged workspace is effectively a no-op.
 - `query()` is read-only.
-- `packet_id` is stable across runs — whatever stable identifier the workspace uses (relative path or `uuid` field).
+- `packet_id` is the document's path from the workspace root, with `/` separators (e.g. `tasks/a.md`). It is stable across runs as long as the file does not move.
 - Format versioning is each backend's internal concern. A backend detects incompatible on-disk formats and raises `IndexVersionError` with a rebuild instruction. No protocol-level metadata format is mandated.
 - Credentials for remote backends come from environment variables, never from CLI arguments or location strings.
 
@@ -169,17 +169,19 @@ A plugin whose import fails must not crash the CLI. Log once to stderr, continue
 ### `fmql index`
 
 ```
-fmql index [OPTIONS] WORKSPACE
+fmql index --backend NAME [OPTIONS]
 
 Options:
-  --backend NAME        Backend. Must be an indexed backend.
+  --backend NAME        Backend. Required. Must be an indexed backend.
+  -w, --workspace PATH  Workspace root. Default: the current folder.
   --out LOCATION        Index location (backend-defined). Uses backend's
                         default_location() if omitted.
-  --filter QUERY        Restrict indexing to packets matching this filter.
+  --filter QUERY        Restrict indexing to the packets this Cypher query
+                        (MATCH ... RETURN var) returns.
   --field FIELD         Fields to embed. Repeatable. Backend-defined default.
   --force               Rebuild from scratch.
   --option KEY=VALUE    Backend-specific option. Repeatable.
-  --format {text,json}  Stats output format.
+  -f, --format {text,json}  Stats output format. Default: text.
 ```
 
 Errors if `--backend` names a `ScanSearch` backend (nothing to build).
@@ -191,36 +193,51 @@ fmql search [OPTIONS] QUERY
 
 Options:
   --backend NAME        Backend. Default: grep.
-  --workspace PATH      Workspace (for scan backends or to derive default index location).
+  -w, --workspace PATH  Workspace root. Default: the current folder. (For scan
+                        backends, or to derive the default index location.)
   --index LOCATION      Explicit index location (for indexed backends).
   -k INT                Max results. Default: 10.
-  --format {paths,json,rows}  Default: paths.
-  --option KEY=VALUE    Backend-specific option.
+  -f, --format {paths,json,rows}  Default: paths.
+  --option KEY=VALUE    Backend-specific option. Repeatable.
 ```
 
-Output defaults to one packet id per line for piping:
+Output defaults to one packet id per line for piping. `fmql update '<Cypher SET>' -` reads those ids from stdin and edits only the ones its `MATCH` also matches; it shows the diff and asks before writing (`--yes` skips the prompt):
 
 ```bash
-fmql search "authentication bugs" --backend semantic --workspace ./board -k 50 \
-  | fmql query --stdin 'status != "done" AND priority > 2' --workspace ./board
+fmql search "authentication" -w ./board -k 50 --format paths \
+  | fmql update 'MATCH (t) WHERE t.status <> "done" AND t.priority > 2 SET t.status = "triage"' - -w ./board
 ```
 
-### `fmql index list-backends`
+### `fmql list-backends`
 
 ```
-fmql index list-backends [--format {text,json}]
+fmql list-backends [--format {text,json}]
 ```
 
-Enumerates discovered backends, source package, and whether they load cleanly.
+Enumerates the discovered backends. `--format text` (the default) prints one tab-separated line per backend: name, kind, version and class. With `fmql-semantic` installed:
+
+```
+grep	scan	0.3.0	fmql.search.backends.grep:GrepBackend
+semantic	indexed	0.1.3	fmql_semantic.backend:SemanticBackend
+```
+
+`--format json` prints a JSON array with one row per backend that says whether it loaded:
+
+```json
+[{"name": "grep", "class": "fmql.search.backends.grep:GrepBackend", "loaded": true, "kind": "scan", "version": "0.3.0"}, {"name": "semantic", "class": "fmql_semantic.backend:SemanticBackend", "loaded": true, "kind": "indexed", "version": "0.1.3"}]
+```
+
+A backend that fails to start or to report its `info()` has `"loaded": false` and an `"error"` in place of `kind` and `version`; in text it prints `(unloadable: ...)` in their place. A plugin whose import fails is not listed: discovery logs it to stderr and skips it.
 
 ## Built-in: `grep`
 
 This is the current text-scan implementation renamed to grep and adapted to the new protocol. Scan-based. Implements `ScanSearch`. No index, no `build()`, no location.
 
-- Default: case-insensitive substring match on packet body + title.
+- Default: case-insensitive substring match. It searches the body, then the frontmatter written out as YAML, one `key: value` per line (such as `status: done`); a document is a hit if either matches. Both are matched as text, in any letter case.
 - `--option regex=true` enables regex mode.
 - `--option case_sensitive=true` for case-sensitive.
-- Returns hits in workspace order (no ranking). All scores are `1.0`.
+- `regex` and `case_sensitive` are the only options. Any other is refused with an error naming the allowed ones (`fmql search` exits 2).
+- Returns hits in document order (sorted by path), with no ranking. All scores are `1.0`.
 
 Zero dependencies beyond what fmql already uses.
 
@@ -239,13 +256,15 @@ CLI catches these and prints one-line messages to stderr. Full traces only with 
 
 - **Conformance suite** in `fmql/search/conformance.py`, parametrised over a backend instance. Third-party plugins import and run it against themselves. Tests: round-trip, incremental skip, deletion handling, version mismatch detection.
 - **Plugin discovery test** via a synthetic test-only entry point: discovery, load, broken-plugin isolation.
-- **Coverage:** ≥90%.
+- **Coverage:** CI (`.github/workflows/ci.yml`) fails `fmql` under 84% and sets no floor for `fmql-semantic` (`--cov-fail-under=0`). `make cov` runs the same 84% gate for `fmql` locally.
 
-## Migration
+The Migration, Implementation checklist and Open questions sections below are the record of the 0.2.0 work, released as `core-v0.2.0`. They are kept as written then, not as work still to do; where they differ from the code, the code wins (the CLI landed in `fmql/cli/cmd_index.py`, and 0.2.0 renamed the `text` backend to `grep` with no alias).
+
+## Migration (0.2.0 record)
 
 Additive. No v0.1.0 behaviour changes. The existing text-scan fallback is renamed internally to `grep` and wrapped in the `ScanSearch` protocol. `fmql index` and `fmql search` are new commands.
 
-## Implementation checklist
+## Implementation checklist (0.2.0 record)
 
 1. `fmql/search/types.py` — dataclasses.
 2. `fmql/search/protocol.py` — `ScanSearch`, `IndexedSearch`.
@@ -260,7 +279,7 @@ Additive. No v0.1.0 behaviour changes. The existing text-scan fallback is rename
 11. `CHANGELOG.md` — v0.2.0.
 
 
-## Open questions
+## Open questions (0.2.0 record)
 
 - `fmql query --search QUERY`: should query-then-filter be a single command, or stay as a pipe? Leaning pipe (simpler, composable). > pipe.
 - Capability declarations on backends (`supports_incremental`, `supports_snippets`): deferred until a concrete need appears. > ok.
