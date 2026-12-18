@@ -16,7 +16,8 @@ from fmql.cypher.ast import (
 from fmql.cypher.compile import parse_cypher
 from fmql.errors import CypherError, CypherUnsupported
 from fmql.query import Query
-from fmql.resolvers import UuidResolver
+from fmql.resolvers import SlugResolver, UuidResolver
+from fmql.workspace import Workspace
 
 
 def _set_rows(result):
@@ -405,6 +406,20 @@ def test_exec_count(blocked_ws):
     assert res.is_scalar is True
     assert res.scalar == 3
     assert res.columns == ("count(a)",)
+
+
+@pytest.mark.parametrize(
+    ("file_default", "kwarg_default"),
+    [("slug", None), (None, SlugResolver())],
+    ids=["default-in-workspace-md", "default-as-kwarg"],
+)
+def test_exec_relation_uses_field_binding_over_default_resolver(
+    tmp_path, write_parent_bound_ws, file_default, kwarg_default
+):
+    write_parent_bound_ws(tmp_path, default_resolver=file_default)
+    ws = Workspace(tmp_path, default_resolver=kwarg_default)
+    res = compile_cypher("MATCH (a)-[:parent]->(b) RETURN a, b", ws)
+    assert _set_rows(res) == {("b.md", "a.md")}
 
 
 def test_undeclared_return_var(blocked_ws):

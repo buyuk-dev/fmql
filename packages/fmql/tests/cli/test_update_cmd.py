@@ -272,6 +272,23 @@ def test_update_without_resolver_does_not_follow_uuid_links(tmp_path: Path):
     assert "0 changed" in result.stderr
 
 
+def test_update_relation_uses_workspace_md_binding_over_resolver_flag(
+    tmp_path: Path, write_parent_bound_ws
+):
+    write_parent_bound_ws(tmp_path)
+    names = ["WORKSPACE.md", "a.md", "b.md", "c.md"]
+    before = _read_all(tmp_path, names)
+    result = CliRunner().invoke(
+        app, ["update", _MARK_PARENT, "-w", str(tmp_path), "--resolver", "slug", "--dry-run"]
+    )
+    assert result.exit_code == 0, (result.output, result.stderr)
+    assert "+++ b/a.md" in result.stdout
+    assert "+seen: true\n" in result.stdout
+    assert "c.md" not in result.stdout
+    assert "1 changed" in result.stderr
+    assert _read_all(tmp_path, names) == before
+
+
 # ---------- the confirm prompt and the exit codes ----------
 
 

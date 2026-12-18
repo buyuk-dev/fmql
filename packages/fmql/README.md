@@ -141,7 +141,7 @@ Common flags:
 
 - `--format {paths,json,rows}` — output format on `query`. Default infers from the query: `paths` when `RETURN` is a single packet variable (e.g. `RETURN t`), otherwise `rows`. `paths` requires a single packet variable in `RETURN`.
 - `--follow FIELD`, `--depth N|'*'`, `--direction {forward,reverse}`, `--include-origin` — traversal on `query` and `subgraph` (chained after the `MATCH` result; requires `RETURN` to be a single packet variable).
-- `--resolver {path,uuid,slug,id}` — default reference resolver for traversal and relationship hops.
+- `--resolver {path,uuid,slug,id,key}` — on `query` and `update`, the default resolver, so a field's binding in `WORKSPACE.md` wins over it; with `--follow` and on `subgraph`, the resolver for the call, so it wins there (see [Resolver order](#resolver-order)).
 - `--format {raw,cytoscape}` — output shape for `subgraph` (default `raw`).
 - `--search QUERY`, `--index NAME`, `--index-location LOCATION` — pluggable search stage on `query` (backend default: `grep`).
 - `--limit N` — on `query`: cap output rows. With an in-query `LIMIT`, the more restrictive cap wins.
@@ -304,7 +304,7 @@ Built-in functions:
 
 | Function | Purpose |
 |---|---|
-| `resolve(v)` | Resolve `v` via the workspace's default resolver (or per-field binding) → packet id. |
+| `resolve(v)` | Resolve `v` via the workspace's default resolver → packet id. A field's binding in `WORKSPACE.md` does not apply here: name the resolver to use another. |
 | `resolve(v, "<name>")` | Resolve via a specific resolver: `path`, `uuid`, `slug`, or `id`. |
 | `field(pid, "<name>")` | Read frontmatter field `name` from packet `pid` (returns `None` if `pid` is `None` or the field is missing). |
 
@@ -391,7 +391,7 @@ References in frontmatter fields are resolved by the selected resolver:
 - `id` — matches an `id` frontmatter field; accepts both int and string values, so `depends_on: [1, 8, 17]` resolves out of the box on roadmap/ADR/ticket corpora where YAML coerces unquoted IDs to ints.
 - `key` — matches the key of the folder that holds the packet, the field set for that folder by `fmql.keys` in `WORKSPACE.md` (see [Keys](#keys)). `42`, `'42'` and `'0042'` all match a key of 42.
 
-Pass `--resolver uuid` / `--resolver slug` / `--resolver id` / `--resolver key` to switch the default for one invocation.
+Pass `--resolver uuid` / `--resolver slug` / `--resolver id` / `--resolver key` to switch the default for one invocation. A field bound in `WORKSPACE.md` keeps its binding in a `MATCH` relation; see [Resolver order](#resolver-order).
 
 Resolver bindings can fall through silently — e.g. binding `uuid` to a field whose values are integers will produce empty edges with no error. `fmql subgraph` emits a `warning:` line to stderr for each unresolved-edge field unconditionally (its whole job is edge traversal — silent mismatches defeat the purpose); each warning includes an `observed as list[int] in 17 packets`-style summary so you see the smoking gun next to the symptom. For `fmql query` / `fmql update`, pass `--diagnose` (off by default for performance) to opt into the same scan; set `fmql.diagnose: true` in `WORKSPACE.md` to enable it by default for a workspace.
 
@@ -422,7 +422,18 @@ fmql:
 Free-form notes here. The body is ignored by fmql; only the `fmql:` block in frontmatter is configuration.
 ```
 
-Precedence: `--resolver FLAG` (per-invocation) > Python `Workspace(resolvers=…, default_resolver=…)` kwargs > `WORKSPACE.md` > built-in `path` default. An unknown resolver name in `WORKSPACE.md` raises an error at workspace load time. `fmql.diagnose` must be a boolean — non-bool values raise an error.
+An unknown resolver name in `WORKSPACE.md` raises an error at workspace load time. `fmql.diagnose` must be a boolean — non-bool values raise an error.
+
+#### Resolver order
+
+A reference field is resolved by the first of:
+
+1. A resolver given for the call: `--resolver` with `--follow` on `fmql query`, `--resolver` on `fmql subgraph`, or `resolver=` in Python's `Query.follow()`.
+2. The field's binding in `WORKSPACE.md` (`fmql.resolvers`). In Python, `Workspace(resolvers=…)` replaces the binding of each field it names.
+3. The default resolver: `--resolver` on `fmql query` and `fmql update`, or `Workspace(default_resolver=…)` in Python; without either, `fmql.default_resolver` in `WORKSPACE.md`.
+4. `path`.
+
+So on `fmql query` and `fmql update`, `--resolver` sets the default resolver: in a `MATCH` relation, a field's binding in `WORKSPACE.md` wins over it, and `--resolver` resolves the fields with no binding. With `--follow`, and on `fmql subgraph`, `--resolver` is the resolver for the call, so it wins over the field's binding there.
 
 #### Keys
 

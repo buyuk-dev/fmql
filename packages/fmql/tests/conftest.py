@@ -257,6 +257,27 @@ def paths_refs_ws(make_workspace) -> Workspace:
 
 
 @pytest.fixture
+def write_parent_bound_ws() -> Callable[..., None]:
+    """Return a writer for a workspace whose WORKSPACE.md binds `parent` to `uuid`.
+
+    `parent: shared` in b.md finds a.md through `uuid` and c.md through `slug`,
+    so the pair a `parent` relation returns tells which resolver it used.
+    """
+
+    def _write(root: Path, *, default_resolver: str | None = None) -> None:
+        root.mkdir(parents=True, exist_ok=True)
+        default = f"  default_resolver: {default_resolver}\n" if default_resolver else ""
+        (root / "WORKSPACE.md").write_text(
+            f"---\nfmql:\n{default}  resolvers:\n    parent: uuid\n---\n", encoding="utf-8"
+        )
+        (root / "a.md").write_text("---\nuuid: shared\n---\n", encoding="utf-8")
+        (root / "b.md").write_text("---\nparent: shared\n---\n", encoding="utf-8")
+        (root / "c.md").write_text("---\nslug: shared\n---\n", encoding="utf-8")
+
+    return _write
+
+
+@pytest.fixture
 def obsidian_vault_ws(make_workspace) -> Workspace:
     """Obsidian-shaped fixture exercising wikilink, embed, and markdown-link edge sources.
 

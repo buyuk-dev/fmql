@@ -270,3 +270,23 @@ def test_cypher_set_with_return_runs_both(tmp_path: Path):
     pids = sorted(ln for ln in result.stdout.splitlines() if ln.strip())
     assert pids == ["a.md", "b.md"]
     assert "archived" in (tmp_path / "a.md").read_text(encoding="utf-8")
+
+
+def test_cypher_relation_uses_workspace_md_binding_over_resolver_flag(
+    tmp_path: Path, write_parent_bound_ws
+):
+    write_parent_bound_ws(tmp_path)
+    result = CliRunner().invoke(
+        app,
+        [
+            "query",
+            "MATCH (a)-[:parent]->(b) RETURN a, b",
+            "-w",
+            str(tmp_path),
+            "--resolver",
+            "slug",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    rows = [tuple(ln.split("\t")) for ln in result.stdout.splitlines() if ln.strip()]
+    assert rows == [("b.md", "a.md")]
