@@ -193,15 +193,19 @@ class _Compiler(Transformer):
             raise CypherError(f"invalid range *{lo}..{hi}")
         return ("__star__", lo, hi)
 
-    def range_max(self, children):
-        hi = int(str(children[0]))
+    @staticmethod
+    def _one_to_hi(token, prefix: str):
+        """One to ``hi`` hops; ``prefix`` is how the bound is written in the error."""
+        hi = int(str(token))
         if hi < 1:
-            raise CypherError(f"invalid range *{hi}")
+            raise CypherError(f"invalid range *{prefix}{hi}")
         return ("__star__", 1, hi)
 
+    def range_max(self, children):
+        return self._one_to_hi(children[0], "")
+
     def range_upper_only(self, children):
-        hi = int(str(children[0]))
-        return ("__star__", 1, hi)
+        return self._one_to_hi(children[0], "..")
 
     def where_clause(self, children):
         expr = next(c for c in children if not _is_kw_token(c))

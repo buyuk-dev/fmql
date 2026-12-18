@@ -323,6 +323,7 @@ fmql's grammar borrows Cypher's surface syntax but targets a frontmatter graph r
 | Construct | Neo4j semantics | fmql semantics |
 |---|---|---|
 | `SET t.field += expr` | Not legal — Neo4j's `+=` is **map-merge at node level** (`SET n += {prop: value}`) and is undefined at property level. | **List-append** on a single property. Initializes to `[expr]` when the field is absent. The RHS is appended as a single element even if it is itself a list (`SET t.tags += t.extras` → nested). For Neo4j-portable list concat, use `SET t.tags = t.tags + "x"` instead — fmql's `+` follows Neo4j semantics; `+=` keeps fmql's initialize-when-absent ergonomic and the nesting-on-list-RHS behavior pinned by ADR 0008. |
+| `-[:f*n]->` | Exactly `n` hops. | **One to `n` hops**, the same as `*1..n` (and `*..n`), so `*3` also returns the one- and two-hop rows, with no error. For exactly `n` hops write `*n..n`. |
 | `id(n)` | Returns the engine-assigned numeric node id. | Removed in fmql. There is no engine-assigned numeric id; for stable identity, use the `_id` / `_path` pseudo-fields, which are not shadowable by frontmatter. |
 | `path(...)` | The `path` type is a sequence of nodes and relationships. | Removed in fmql. To resolve a value through the path resolver, write `resolve(v, "path")` explicitly. |
 | `uuid(...)` / `slug(...)` | Not Cypher built-ins today, but exist in plugin libraries and may land in standard Cypher. | Removed in fmql. Compose explicitly: `field(resolve(v, "uuid"), "uuid")`, `field(resolve(v, "slug"), "slug")`. |

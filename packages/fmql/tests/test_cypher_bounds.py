@@ -127,14 +127,7 @@ def test_star_n_and_star_dot_dot_b_mean_one_to_n(chain_ws, n):
     assert _rows(chain_ws, f"*..{n}") == _rows(chain_ws, one_to_n)
 
 
-@pytest.mark.parametrize("star", ["*0", "*3..1"])
+@pytest.mark.parametrize("star", ["*0", "*..0", "*3..1"])
 def test_zero_or_inverted_range_is_error(star):
     with pytest.raises(CypherError, match=re.escape(f"invalid range {star}")):
         parse_cypher(_query(star))
-
-
-def test_star_dot_dot_zero_returns_no_rows(chain_ws):
-    # Pinned as it is today: `*..0` is not refused; it reads as one to zero hops,
-    # an empty range, and so matches nothing.
-    assert _hops("*..0") == (1, 0)
-    assert _rows(chain_ws, "*..0") == set()

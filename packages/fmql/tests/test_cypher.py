@@ -216,6 +216,11 @@ def test_construct_inside_quoted_text_not_refused(txt):
             'MATCH (n) WHERE n.`a"b` = 1 WITH n RETURN "c"',
             "WITH is not supported in fmql cypher subset",
         ),
+        # A backtick inside a string does not open a name.
+        (
+            'MATCH (n) WHERE n.title = "a`b" WITH n RETURN n.`c`',
+            "WITH is not supported in fmql cypher subset",
+        ),
     ],
 )
 def test_construct_outside_quoted_text_still_refused(txt, message):
