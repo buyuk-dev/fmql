@@ -2,10 +2,10 @@
 $schema: wanda-ide/spec/1
 id: '0026'
 title: 'Test that a search narrows a query and keeps its order'
-status: draft
+status: todo
 priority: 2
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 depends_on: []
 tags: [onboarding, tests]
 batch: query
