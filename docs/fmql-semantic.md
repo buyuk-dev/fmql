@@ -58,8 +58,8 @@ Build `--option` keys: `env`, `model`, `api_base`, `api_key`, `batch_size`, `con
 
 ```
 --backend semantic
--w, --workspace PATH      Default: current directory.
---index LOCATION          Default: <workspace>/.fmql/semantic.db
+-w, --workspace PATH      No default for the semantic backend: pass -w or --index.
+--index LOCATION          Default (only when -w is passed): <workspace>/.fmql/semantic.db
 -k INT                    Max results. Default: 10.
 -f, --format {paths,json,rows}  Default: paths.
 --option KEY=VALUE        Backend settings; repeatable.
