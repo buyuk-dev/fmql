@@ -45,6 +45,16 @@ def test_fetch_k_below_k_caps_the_hits(index, mode):
     assert len(hits) == 2
 
 
+@pytest.mark.parametrize("options", [{"dense_only": True}, {}])
+def test_k_above_the_sqlite_vec_limit_still_returns_hits(index, options):
+    # k * 4 candidates exceed sqlite-vec's cap of 4096 on a knn query.
+    backend, location = index
+
+    hits = backend.query("common", location, k=1025, options=options)
+
+    assert len(hits) == len(DOCS)
+
+
 def test_reranker_top_n_caps_the_documents_sent_to_the_reranker(index, reranker):
     backend, location = index
 
