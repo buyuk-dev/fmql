@@ -165,7 +165,7 @@ class Query:
         if len(ast.returns) != 1 or not isinstance(ast.returns[0], ReturnVar):
             raise CypherUnsupported(
                 "Query.cypher supports only single-variable RETURN; "
-                "use fmql.cypher.compile_cypher() or the `fmql cypher` CLI for richer results"
+                "use fmql.cypher.compile_cypher() or the `fmql query` CLI for richer results"
             )
         execution = compile_cypher_ast(ast, self.workspace)
         if execution.result is None:

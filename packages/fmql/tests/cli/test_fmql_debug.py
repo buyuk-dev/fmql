@@ -10,14 +10,16 @@ from typer.testing import CliRunner
 from fmql.cli.main import app
 from fmql.search import BackendUnavailableError
 
-_ERROR = BackendUnavailableError("embedding model is not installed")
-
 
 @pytest.fixture
 def failing_index(fake_index, monkeypatch):
-    """The fake index backend, failing to build and to query; FMQL_DEBUG unset."""
+    """The fake index backend, failing to build and to query; FMQL_DEBUG unset.
+
+    The error is new for each test, so no traceback is shared between tests: `.error`.
+    """
     monkeypatch.delenv("FMQL_DEBUG", raising=False)
-    fake_index.errors.update({"build": _ERROR, "query": _ERROR})
+    fake_index.error = BackendUnavailableError("embedding model is not installed")
+    fake_index.errors.update({"build": fake_index.error, "query": fake_index.error})
     return fake_index
 
 
@@ -34,7 +36,7 @@ def _search(root: Path, **kwargs):
 @pytest.mark.parametrize("run", [_index, _search], ids=["index", "search"])
 def test_with_fmql_debug_the_error_is_raised(tmp_path: Path, failing_index, run):
     result = run(tmp_path, env={"FMQL_DEBUG": "1"})
-    assert result.exception is _ERROR
+    assert result.exception is failing_index.error
     assert "error:" not in result.stderr
 
 

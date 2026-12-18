@@ -297,6 +297,17 @@ def test_subgraph_format_unknown_exits_2(tmp_path: Path, write_blocked_ws):
     assert result.exit_code == 2
 
 
+def test_subgraph_projection_seed_error_names_fmql_query(tmp_path: Path, write_blocked_ws):
+    write_blocked_ws(tmp_path)
+    result = CliRunner().invoke(
+        app,
+        ["subgraph", "MATCH (t) RETURN t.uuid", "-w", str(tmp_path), "--follow", "blocked_by"],
+    )
+    assert result.exit_code == 2
+    assert "the `fmql query` CLI" in result.output
+    assert "fmql cypher" not in result.output
+
+
 def test_subgraph_follow_twice_returns_the_edges_of_both_fields(tmp_path: Path):
     (tmp_path / "a.md").write_text(
         "---\nuuid: a\nblocked_by: b\nparent: c\n---\n", encoding="utf-8"
