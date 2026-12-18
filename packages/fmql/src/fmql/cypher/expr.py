@@ -51,8 +51,16 @@ def pseudo_field(pid: PacketId, name: str) -> Any:
     raise CypherError(f"not a pseudo-field: {name}")
 
 
-def packet_field(workspace: Workspace, pid: PacketId, name: str) -> Any:
+def packet_field(
+    workspace: Workspace,
+    pid: PacketId,
+    name: str,
+    frontmatter: Optional[dict[str, Any]] = None,
+) -> Any:
     """Read a packet field by name.
+
+    ``frontmatter`` stands in for the packet's stored frontmatter (the values it
+    will have after a write).
 
     Pseudo-fields (`_id`, `_path`) bypass frontmatter — they are the canonical
     identity. Otherwise frontmatter wins; virtual fields fill the gap.
@@ -62,7 +70,7 @@ def packet_field(workspace: Workspace, pid: PacketId, name: str) -> Any:
     packet = workspace.packets.get(pid)
     if packet is None:
         return None
-    plain = packet.as_plain()
+    plain = packet.as_plain() if frontmatter is None else frontmatter
     if name in plain:
         return plain[name]
     if name in RESERVED_VIRTUAL_FIELDS:

@@ -4,6 +4,7 @@ import pytest
 
 from fmql.cypher.compile import parse_cypher
 from fmql.cypher.executor import compile_cypher_ast
+from fmql.edits import EditPlan
 from fmql.errors import CypherError
 
 
@@ -62,14 +63,54 @@ def test_set_with_function_call_migrates_ids_to_slugs(id_refs_ws):
     assert list(c["depends_on"]) == ["alpha", "bravo"]
 
 
-def test_set_with_return_runs_both(status_ws):
-    ast = parse_cypher('MATCH (t) WHERE t.status = "old" SET t.status = "archived" RETURN t')
+def test_set_with_return_shows_values_after_the_write(status_ws):
+    ast = parse_cypher(
+        'MATCH (t) WHERE t.status = "old" SET t.status = "archived" RETURN t, t.status'
+    )
     execution = compile_cypher_ast(ast, status_ws)
     assert execution.plan is not None
     assert execution.result is not None
-    # Pre-apply: result reflects pre-apply binding (just packet ids, no stored values).
-    pids = {row[0] for row in execution.result.rows}
-    assert pids == {"tasks/a.md", "tasks/b.md"}
+    rows = {row[0]: row[1] for row in execution.result.rows}
+    assert rows == {"tasks/a.md": "archived", "tasks/b.md": "archived"}
+    # Nothing is written yet: the values come from the plan, not from the files.
+    assert status_ws.packets["tasks/a.md"].as_plain()["status"] == "old"
+
+
+def test_set_without_return_does_not_compute_the_frontmatter_after_the_write(
+    status_ws, monkeypatch
+):
+    def fail(self):
+        raise AssertionError("edited_frontmatter() called with nothing to read it")
+
+    monkeypatch.setattr(EditPlan, "edited_frontmatter", fail)
+    ast = parse_cypher('MATCH (t) WHERE t.status = "old" SET t.status = "archived"')
+    execution = compile_cypher_ast(ast, status_ws)
+    assert execution.plan is not None
+    assert execution.frontmatter == {}
+
+
+def test_set_with_return_matches_the_frontmatter_the_write_gives(status_ws):
+    ast = parse_cypher('MATCH (t) WHERE t.status = "old" SET t.status = "archived" RETURN t')
+    execution = compile_cypher_ast(ast, status_ws)
+    assert execution.plan is not None
+    execution.plan.apply(confirm=False)
+    for pid, frontmatter in execution.frontmatter.items():
+        assert frontmatter == status_ws.packets[pid].as_plain()
+    assert execution.frontmatter["tasks/a.md"]["status"] == "archived"
+
+
+def test_remove_with_return_shows_the_field_gone(status_ws):
+    ast = parse_cypher('MATCH (t) WHERE t.status = "old" REMOVE t.status RETURN t.status')
+    execution = compile_cypher_ast(ast, status_ws)
+    assert execution.result is not None
+    assert execution.result.rows == ((None,),)
+
+
+def test_set_with_return_orders_by_the_values_after_the_write(status_ws):
+    ast = parse_cypher("MATCH (t) SET t.status = t.uuid RETURN t.uuid ORDER BY t.status DESC")
+    execution = compile_cypher_ast(ast, status_ws)
+    assert execution.result is not None
+    assert [row[0] for row in execution.result.rows] == ["c", "b", "a"]
 
 
 def test_set_undeclared_var_rejected(status_ws):

@@ -272,6 +272,41 @@ def test_cypher_set_with_return_runs_both(tmp_path: Path):
     assert "archived" in (tmp_path / "a.md").read_text(encoding="utf-8")
 
 
+_SET_RETURN_FIELD = 'MATCH (t) WHERE t.status = "old" SET t.status = "archived" RETURN t.status'
+_SET_RETURN_VAR = 'MATCH (t) WHERE t.status = "old" SET t.status = "archived" RETURN t'
+
+
+def test_cypher_set_return_field_shows_the_value_after_the_write(tmp_path: Path):
+    _write_status_packets(tmp_path)
+    result = CliRunner().invoke(app, ["query", _SET_RETURN_FIELD, "-w", str(tmp_path), "--yes"])
+    assert result.exit_code == 0, (result.output, result.stderr)
+    assert result.stdout.split() == ["archived"]
+
+
+def test_cypher_set_return_var_and_field_agree(tmp_path: Path):
+    _write_status_packets(tmp_path)
+    runner = CliRunner()
+    as_var = runner.invoke(
+        app, ["query", _SET_RETURN_VAR, "-w", str(tmp_path), "--dry-run", "--format", "json"]
+    )
+    as_field = runner.invoke(app, ["query", _SET_RETURN_FIELD, "-w", str(tmp_path), "--dry-run"])
+    assert as_var.exit_code == 0, (as_var.output, as_var.stderr)
+    assert as_field.exit_code == 0, (as_field.output, as_field.stderr)
+    # A dry run prints the diff first; the rows are the JSON lines.
+    rows = [json.loads(ln) for ln in as_var.stdout.splitlines() if ln.startswith("{")]
+    assert {row["frontmatter"]["status"] for row in rows} == {"archived"}
+    assert as_field.stdout.split()[-1] == "archived"
+
+
+def test_cypher_set_return_dry_run_shows_the_values_the_write_gives(tmp_path: Path):
+    _write_status_packets(tmp_path)
+    before = (tmp_path / "a.md").read_text(encoding="utf-8")
+    result = CliRunner().invoke(app, ["query", _SET_RETURN_FIELD, "-w", str(tmp_path), "--dry-run"])
+    assert result.exit_code == 0, (result.output, result.stderr)
+    assert result.stdout.split()[-1] == "archived"
+    assert (tmp_path / "a.md").read_text(encoding="utf-8") == before
+
+
 def test_cypher_relation_uses_workspace_md_binding_over_resolver_flag(
     tmp_path: Path, write_parent_bound_ws
 ):

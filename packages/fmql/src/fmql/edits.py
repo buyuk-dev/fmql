@@ -174,13 +174,8 @@ class EditPlan:
         from fmql.packet import same_value
         from fmql.parser import serialize_packet
 
-        by_pid: dict[PacketId, list[EditOp]] = {}
-        order: list[PacketId] = []
-        for op in self.ops:
-            if op.packet_id not in by_pid:
-                by_pid[op.packet_id] = []
-                order.append(op.packet_id)
-            by_pid[op.packet_id].append(op)
+        by_pid = self._ops_by_pid()
+        order = list(by_pid)
 
         changes: list[FileChange] = []
         for pid in order:
@@ -218,6 +213,29 @@ class EditPlan:
 
         self._compiled[fast] = changes
         return changes
+
+    def _ops_by_pid(self) -> dict[PacketId, list[EditOp]]:
+        by_pid: dict[PacketId, list[EditOp]] = {}
+        for op in self.ops:
+            by_pid.setdefault(op.packet_id, []).append(op)
+        return by_pid
+
+    def edited_frontmatter(self) -> dict[PacketId, dict[str, Any]]:
+        """Frontmatter, as plain values, each edited packet will have after the write.
+
+        Nothing is written. A packet whose edits error is left out: it is not written.
+        """
+        from fmql.packet import _to_plain
+
+        edited: dict[PacketId, dict[str, Any]] = {}
+        for pid, ops in self._ops_by_pid().items():
+            packet = self.workspace.packets.get(pid)
+            if packet is None:
+                raise EditError(f"packet not in workspace: {pid}")
+            frontmatter = deepcopy(packet.frontmatter)
+            if _apply_ops_to_map(frontmatter, ops) is None:
+                edited[pid] = _to_plain(frontmatter)
+        return edited
 
     def preview(self, *, fast: bool = False) -> str:
         return self.preview_errors(fast=fast) + self.preview_diff(fast=fast)

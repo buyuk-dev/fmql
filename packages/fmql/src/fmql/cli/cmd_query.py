@@ -208,10 +208,11 @@ def query_cmd(
                 for row in result.rows:
                     pid = row[0]
                     packet = ws.packets.get(pid)
-                    payload = {
-                        "id": pid,
-                        "frontmatter": packet.as_plain() if packet else {},
-                    }
+                    if pid in execution.frontmatter:
+                        frontmatter = execution.frontmatter[pid]
+                    else:
+                        frontmatter = packet.as_plain() if packet else {}
+                    payload = {"id": pid, "frontmatter": frontmatter}
                     typer.echo(json.dumps(payload, default=json_default, ensure_ascii=False))
             else:
                 cols = list(result.columns)

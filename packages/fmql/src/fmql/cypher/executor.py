@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
 from fmql.cypher.ast import (
@@ -50,8 +50,15 @@ Binding = dict[str, PacketId]
 
 @dataclass
 class CypherExecution:
+    """The edit plan and the RETURN result of a query.
+
+    ``result`` shows the values the write gives, applied or not. ``frontmatter``
+    holds those values for each packet the plan edits, as plain frontmatter.
+    """
+
     plan: Optional[EditPlan] = None
     result: Optional[CypherResult] = None
+    frontmatter: dict[PacketId, dict[str, Any]] = field(default_factory=dict)
 
 
 def compile_cypher(text: str, workspace: Workspace) -> CypherResult:
@@ -80,22 +87,25 @@ def compile_cypher_ast(
         ]
 
     plan: Optional[EditPlan] = None
+    after: dict[PacketId, dict[str, Any]] = {}
     if ast.set_items or ast.remove_items:
         plan = _build_edit_plan(ast.set_items, ast.remove_items, bindings, workspace)
+        if ast.returns:  # ORDER BY and LIMIT need a RETURN, so this covers them
+            after = plan.edited_frontmatter()
 
     if ast.order_by:
-        bindings = _sort_bindings(bindings, ast.order_by, workspace)
+        bindings = _sort_bindings(bindings, ast.order_by, workspace, after)
 
     result: Optional[CypherResult] = None
     if ast.returns:
         if ast.limit == 0:
             result = _empty_result(ast.returns)
         else:
-            result = _project(ast.returns, bindings, workspace, sort_rows=not ast.order_by)
+            result = _project(ast.returns, bindings, workspace, after, sort_rows=not ast.order_by)
             if ast.limit is not None:
                 result = _apply_limit(result, ast.limit)
 
-    return CypherExecution(plan=plan, result=result)
+    return CypherExecution(plan=plan, result=result, frontmatter=after)
 
 
 def _apply_limit(result: CypherResult, limit: int) -> CypherResult:
@@ -384,6 +394,7 @@ def _project(
     returns: tuple[ReturnItem, ...],
     bindings: list[Binding],
     workspace: Workspace,
+    after: dict[PacketId, dict[str, Any]],
     *,
     sort_rows: bool = True,
 ) -> CypherResult:
@@ -399,7 +410,7 @@ def _project(
     columns = tuple(_column_name(r) for r in returns)
     rows: list[tuple[Any, ...]] = []
     for b in bindings:
-        row = tuple(_project_item(r, b, workspace) for r in returns)
+        row = tuple(_project_item(r, b, workspace, after) for r in returns)
         rows.append(row)
     rows = _dedupe_sort(rows, sort_rows=sort_rows)
     return CypherResult(columns=columns, rows=tuple(rows), is_scalar=False, scalar=None)
@@ -409,6 +420,7 @@ def _sort_bindings(
     bindings: list[Binding],
     keys: tuple[OrderKey, ...],
     workspace: Workspace,
+    after: dict[PacketId, dict[str, Any]],
 ) -> list[Binding]:
     def extract(binding: Binding, key: OrderKey) -> tuple[Any, bool]:
         from fmql.cypher.expr import RESERVED_VIRTUAL_FIELDS
@@ -425,7 +437,7 @@ def _sort_bindings(
         packet = workspace.packets.get(pid)
         if packet is None:
             return (None, True)
-        plain = packet.as_plain()
+        plain = after[pid] if pid in after else packet.as_plain()
         if fname in plain:
             return (plain[fname], False)
         if fname in RESERVED_VIRTUAL_FIELDS:
@@ -447,14 +459,19 @@ def _column_name(r: ReturnItem) -> str:
     raise CypherError(f"unknown return item: {type(r).__name__}")
 
 
-def _project_item(item: ReturnItem, binding: Binding, workspace: Workspace) -> Any:
+def _project_item(
+    item: ReturnItem,
+    binding: Binding,
+    workspace: Workspace,
+    after: dict[PacketId, dict[str, Any]],
+) -> Any:
     if isinstance(item, (ReturnString, ReturnNumber)):
         return item.value
     pid = binding[item.var]
     if isinstance(item, ReturnVar):
         return pid
     if isinstance(item, ReturnField):
-        return packet_field(workspace, pid, item.field)
+        return packet_field(workspace, pid, item.field, after.get(pid))
     raise CypherError(f"unprojectable item: {type(item).__name__}")
 
 
