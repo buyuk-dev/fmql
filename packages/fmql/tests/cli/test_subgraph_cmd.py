@@ -295,3 +295,36 @@ def test_subgraph_format_unknown_exits_2(tmp_path: Path, write_blocked_ws):
         ],
     )
     assert result.exit_code == 2
+
+
+def test_subgraph_follow_twice_returns_the_edges_of_both_fields(tmp_path: Path):
+    (tmp_path / "a.md").write_text(
+        "---\nuuid: a\nblocked_by: b\nparent: c\n---\n", encoding="utf-8"
+    )
+    (tmp_path / "b.md").write_text("---\nuuid: b\nparent: c\n---\n", encoding="utf-8")
+    (tmp_path / "c.md").write_text("---\nuuid: c\n---\n", encoding="utf-8")
+    runner = CliRunner()
+    result = runner.invoke(
+        app,
+        [
+            "subgraph",
+            'MATCH (t) WHERE t.uuid = "a" RETURN t',
+            "-w",
+            str(tmp_path),
+            "--follow",
+            "blocked_by",
+            "--follow",
+            "parent",
+            "--resolver",
+            "uuid",
+            "--ids-only",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout.strip())
+    assert sorted(n["id"] for n in payload["nodes"]) == ["a.md", "b.md", "c.md"]
+    assert sorted((e["source"], e["target"], e["field"]) for e in payload["edges"]) == [
+        ("a.md", "b.md", "blocked_by"),
+        ("a.md", "c.md", "parent"),
+        ("b.md", "c.md", "parent"),
+    ]

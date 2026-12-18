@@ -55,11 +55,11 @@ def update_cmd(
     ast = parse_cypher(query)
     if not ast.set_items and not ast.remove_items:
         raise CypherError(
-            "update requires a SET or REMOVE clause; use 'fmql cypher' for read-only queries"
+            "update requires a SET or REMOVE clause; use 'fmql query' for read-only queries"
         )
     if ast.returns or ast.order_by:
         raise CypherError(
-            "update does not support RETURN or ORDER BY; use 'fmql cypher' for projections"
+            "update does not support RETURN or ORDER BY; use 'fmql query' for projections"
         )
 
     pre_filter_ids: Optional[frozenset[str]] = None

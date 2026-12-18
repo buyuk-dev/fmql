@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from fmql.cli.main import app
@@ -66,17 +67,23 @@ def test_update_without_set_or_remove_errors(tmp_path: Path):
         ["update", "MATCH (t) RETURN t", "-w", str(tmp_path)],
     )
     assert result.exit_code == 2
-    assert "SET" in result.stderr or "SET" in result.output
+    assert result.stderr == (
+        "error: update requires a SET or REMOVE clause; " "use 'fmql query' for read-only queries\n"
+    )
 
 
-def test_update_with_return_errors(tmp_path: Path):
+@pytest.mark.parametrize(
+    "query",
+    ["MATCH (t) SET t.x = 1 RETURN t", "MATCH (t) SET t.x = 1 RETURN t ORDER BY t.id"],
+)
+def test_update_with_return_errors(tmp_path: Path, query: str):
     _write_id_refs(tmp_path)
     runner = CliRunner()
-    result = runner.invoke(
-        app,
-        ["update", "MATCH (t) SET t.x = 1 RETURN t", "-w", str(tmp_path)],
-    )
+    result = runner.invoke(app, ["update", query, "-w", str(tmp_path)])
     assert result.exit_code == 2
+    assert result.stderr == (
+        "error: update does not support RETURN or ORDER BY; " "use 'fmql query' for projections\n"
+    )
 
 
 def test_update_defaults_workspace_to_cwd(tmp_path: Path, monkeypatch):
@@ -263,3 +270,111 @@ def test_update_without_resolver_does_not_follow_uuid_links(tmp_path: Path):
     assert result.exit_code == 0, (result.output, result.stderr)
     assert "+seen" not in result.stdout
     assert "0 changed" in result.stderr
+
+
+# ---------- the confirm prompt and the exit codes ----------
+
+
+def _write_todos(root: Path) -> dict[str, str]:
+    """Write two packets with `status: todo`; return their text by name."""
+    texts = {
+        "a.md": "---\nstatus: todo\n---\nA\n",
+        "b.md": "---\nstatus: todo\n---\nB\n",
+    }
+    for name, text in texts.items():
+        (root / name).write_text(text, encoding="utf-8")
+    return texts
+
+
+def _read_all(root: Path, names) -> dict[str, str]:
+    return {name: (root / name).read_text(encoding="utf-8") for name in names}
+
+
+def _update_to_done(root: Path):
+    return CliRunner().invoke(app, ["update", 'MATCH (t) SET t.status = "done"', "-w", str(root)])
+
+
+def test_update_prints_the_diff_and_asks(tmp_path: Path, tty_answer):
+    _write_todos(tmp_path)
+    tty_answer("n\n")
+    result = _update_to_done(tmp_path)
+    assert "-status: todo" in result.stdout
+    assert "+status: done" in result.stdout
+    assert "a.md" in result.stdout and "b.md" in result.stdout
+    assert result.stderr.startswith("Apply these changes? [y/N] ")
+
+
+def test_update_answered_yes_writes_and_exits_0(tmp_path: Path, tty_answer):
+    texts = _write_todos(tmp_path)
+    tty_answer("y\n")
+    result = _update_to_done(tmp_path)
+    assert result.exit_code == 0, (result.output, result.stderr)
+    assert _read_all(tmp_path, texts) == {
+        name: text.replace("todo", "done") for name, text in texts.items()
+    }
+    assert result.stderr == "Apply these changes? [y/N] 2 changed, 0 skipped (error), 0 no-op\n"
+
+
+def test_update_answered_no_aborts_and_exits_2(tmp_path: Path, tty_answer):
+    texts = _write_todos(tmp_path)
+    tty_answer("n\n")
+    result = _update_to_done(tmp_path)
+    assert result.exit_code == 2
+    assert result.stderr == "Apply these changes? [y/N] aborted.\n"
+    assert _read_all(tmp_path, texts) == texts
+
+
+def test_update_without_a_terminal_says_to_use_yes_and_exits_2(tmp_path: Path):
+    # The autouse `_no_real_terminal` fixture leaves the prompt no terminal.
+    texts = _write_todos(tmp_path)
+    result = _update_to_done(tmp_path)
+    assert result.exit_code == 2
+    assert result.stderr == "error: no terminal for confirmation; use --yes\naborted.\n"
+    assert _read_all(tmp_path, texts) == texts
+
+
+def test_update_yes_failing_on_every_file_exits_1(tmp_path: Path):
+    texts = _write_todos(tmp_path)
+    result = CliRunner().invoke(
+        app, ["update", 'MATCH (t) SET t.status += "x"', "-w", str(tmp_path), "--yes"]
+    )
+    assert result.exit_code == 1
+    assert result.stderr.splitlines() == [
+        "!! a.md: cannot append to non-list field 'status' (type: str)",
+        "!! b.md: cannot append to non-list field 'status' (type: str)",
+        "0 changed, 2 skipped (error), 0 no-op",
+    ]
+    assert result.stdout == ""
+    assert _read_all(tmp_path, texts) == texts
+
+
+# ---------- --diagnose ----------
+
+
+def _write_uuid_refs(root: Path) -> None:
+    """`blocked_by` holds uuids, which the default path resolver resolves to nothing."""
+    (root / "a.md").write_text("---\nuuid: a\nblocked_by: b\n---\n", encoding="utf-8")
+    (root / "b.md").write_text("---\nuuid: b\n---\n", encoding="utf-8")
+
+
+def _update_blocked(root: Path, *flags: str):
+    return CliRunner().invoke(
+        app,
+        ["update", "MATCH (a)-[:blocked_by]->(b) SET a.x = 1", "-w", str(root), *flags],
+    )
+
+
+def test_update_diagnose_warns_of_unresolved_references(tmp_path: Path):
+    _write_uuid_refs(tmp_path)
+    result = _update_blocked(tmp_path, "--yes", "--diagnose")
+    assert result.exit_code == 0, (result.output, result.stderr)
+    warnings = [ln for ln in result.stderr.splitlines() if ln.startswith("warning:")]
+    assert len(warnings) == 1
+    assert "blocked_by" in warnings[0]
+
+
+def test_update_without_diagnose_prints_no_warning(tmp_path: Path):
+    _write_uuid_refs(tmp_path)
+    result = _update_blocked(tmp_path, "--yes")
+    assert result.exit_code == 0, (result.output, result.stderr)
+    assert "warning:" not in result.stderr

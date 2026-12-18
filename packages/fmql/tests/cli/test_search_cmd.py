@@ -6,6 +6,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from fmql.cli.main import app
+from fmql.search import SearchHit
 
 
 def _write_ws(root: Path) -> None:
@@ -106,3 +107,72 @@ def test_search_option_invalid_format(tmp_path: Path):
         app, ["search", "x", "--workspace", str(tmp_path), "--option", "malformed"]
     )
     assert result.exit_code == 2
+
+
+# ---------- an index backend ----------
+
+
+def _search(*args: str):
+    return CliRunner().invoke(app, ["search", "needle", "--backend", "fake-index", *args])
+
+
+def test_search_index_passes_location_and_k(fake_index):
+    result = _search("--index", "LOC", "-k", "3")
+    assert result.exit_code == 0, result.output
+    assert fake_index.calls == [("query", "LOC")]
+    assert fake_index.queries == [{"text": "needle", "location": "LOC", "k": 3, "options": {}}]
+
+
+def test_search_workspace_uses_the_default_location(tmp_path: Path, fake_index):
+    _write_ws(tmp_path)
+    root = tmp_path.resolve()
+    result = _search("-w", str(tmp_path))
+    assert result.exit_code == 0, result.output
+    assert fake_index.calls == [
+        ("default_location", str(root)),
+        ("query", str(root / ".fake-index")),
+    ]
+    assert [q["k"] for q in fake_index.queries] == [10]
+
+
+def test_search_index_without_location_or_workspace_exits_2(fake_index):
+    result = _search()
+    assert result.exit_code == 2
+    assert result.stderr == (
+        "error: backend 'fake-index' is indexed; pass --index LOCATION "
+        "or --workspace (for the backend to derive a default location)\n"
+    )
+    assert fake_index.calls == []
+
+
+_HITS = [
+    SearchHit(packet_id="b.md", score=0.75, snippet="first\tline\nsecond"),
+    SearchHit(packet_id="a.md", score=0.5),
+]
+
+
+def test_search_index_paths_output(fake_index):
+    fake_index.hits = list(_HITS)
+    result = _search("--index", "LOC")
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == ["b.md", "a.md"]
+
+
+def test_search_index_rows_output(fake_index):
+    fake_index.hits = list(_HITS)
+    result = _search("--index", "LOC", "--format", "rows")
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == [
+        "b.md\t0.750000\tfirst line second",
+        "a.md\t0.500000\t",
+    ]
+
+
+def test_search_index_json_output(fake_index):
+    fake_index.hits = list(_HITS)
+    result = _search("--index", "LOC", "--format", "json")
+    assert result.exit_code == 0, result.output
+    assert [json.loads(ln) for ln in result.stdout.splitlines()] == [
+        {"id": "b.md", "score": 0.75, "snippet": "first\tline\nsecond"},
+        {"id": "a.md", "score": 0.5, "snippet": None},
+    ]

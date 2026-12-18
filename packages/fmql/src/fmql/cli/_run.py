@@ -62,9 +62,13 @@ def resolve_workspace(flag: Optional[Path]) -> Path:
     return p.resolve()
 
 
+# The terminal the confirm prompt reads its answer from. Tests point it to a file.
+TTY_PATH = "/dev/tty"
+
+
 def confirm_prompt(msg: str = "Apply these changes? [y/N] ") -> bool:
     try:
-        with open("/dev/tty", "r") as tty:
+        with open(TTY_PATH, "r") as tty:
             sys.stderr.write(msg)
             sys.stderr.flush()
             ans = tty.readline().strip().lower()

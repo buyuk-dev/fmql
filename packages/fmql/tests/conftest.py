@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable
 
 import pytest
 from ruamel.yaml import YAML
 
+from fmql.cli import _run
+from fmql.search import BackendInfo, IndexStats, registry
 from fmql.search import clear_cache as _clear_search_cache
 from fmql.workspace import Workspace
 
@@ -16,6 +19,71 @@ def _search_registry_cache_reset():
     _clear_search_cache()
     yield
     _clear_search_cache()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_terminal(tmp_path_factory, monkeypatch):
+    """Keep the confirm prompt off the real terminal: by default it finds none.
+
+    A test that answers the prompt uses the `tty_answer` fixture (tests/cli/conftest.py).
+    """
+    missing = tmp_path_factory.getbasetemp() / "no-terminal"
+    monkeypatch.setattr(_run, "TTY_PATH", str(missing))
+
+
+@pytest.fixture
+def fake_index(monkeypatch) -> SimpleNamespace:
+    """Register "fake-index", an indexed backend that records what fmql asks of it.
+
+    `record.calls` lists its calls in order, each as (method, location), where
+    the location of `default_location` is the workspace root it was given.
+    `record.builds` keeps the packet ids and options of each build, and
+    `record.queries` the text, location, `k` and options of each query.
+
+    Set `record.has_default = False` for a backend with no default location,
+    `record.hits` for what a query returns, and `record.errors[method]` to an
+    exception for that method to raise. A build reports fixed stats, with
+    0.25 seconds taken, so the output does not depend on the clock.
+    """
+    record = SimpleNamespace(calls=[], builds=[], queries=[], hits=[], errors={}, has_default=True)
+
+    class _FakeIndex:
+        name = "fake-index"
+
+        def _call(self, method: str, location: str) -> None:
+            record.calls.append((method, location))
+            if method in record.errors:
+                raise record.errors[method]
+
+        def parse_location(self, location):
+            self._call("parse_location", location)
+            return location
+
+        def default_location(self, workspace):
+            self._call("default_location", str(workspace.root))
+            return str(workspace.root / ".fake-index") if record.has_default else None
+
+        def build(self, packets, location, *, options=None):
+            self._call("build", location)
+            ids = [p.id for p in packets]
+            record.builds.append({"ids": ids, "options": options})
+            return IndexStats(
+                packets_indexed=len(ids),
+                packets_skipped=1,
+                packets_removed=2,
+                elapsed_seconds=0.25,
+            )
+
+        def query(self, text, location, *, k=10, options=None):
+            self._call("query", location)
+            record.queries.append({"text": text, "location": location, "k": k, "options": options})
+            return list(record.hits)
+
+        def info(self, location=None):
+            return BackendInfo(name=self.name, version="0", kind="indexed")
+
+    monkeypatch.setattr(registry, "_cache", {"fake-index": _FakeIndex})
+    return record
 
 
 _YAML = YAML(typ="rt", pure=True)

@@ -16,7 +16,7 @@ def coerce_value(raw: str) -> Any:
         return raw[1:-1]
     if raw[:1] in ("[", "{"):
         raise EditError(
-            f"list/dict-shaped value {raw!r} — use ':=' for JSON parsing, " "or quote the string"
+            f"list/dict-shaped value {raw!r} is not supported; quote it to pass it as a string"
         )
     lower = raw.lower()
     if lower == "true":

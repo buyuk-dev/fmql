@@ -6,6 +6,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from fmql.cli.main import app
+from fmql.search import SearchHit
 
 
 def _write_ws(root: Path) -> None:
@@ -718,3 +719,27 @@ def test_query_search_combines_with_filter(tmp_path: Path):
     assert result.exit_code == 0, result.output
     lines = [ln for ln in result.stdout.splitlines() if ln.strip()]
     assert lines == ["tasks/a.md"]
+
+
+def test_query_search_index_location_reaches_the_backend(tmp_path: Path, fake_index):
+    (tmp_path / "a.md").write_text("---\nstatus: open\n---\n", encoding="utf-8")
+    (tmp_path / "b.md").write_text("---\nstatus: open\n---\n", encoding="utf-8")
+    fake_index.hits = [SearchHit(packet_id="b.md", score=0.5)]
+    result = CliRunner().invoke(
+        app,
+        [
+            "query",
+            "MATCH (t) RETURN t",
+            "-w",
+            str(tmp_path),
+            "--search",
+            "needle",
+            "--index",
+            "fake-index",
+            "--index-location",
+            "LOC",
+        ],
+    )
+    assert result.exit_code == 0, (result.output, result.stderr)
+    assert fake_index.calls == [("query", "LOC")]
+    assert result.stdout.splitlines() == ["b.md"]
