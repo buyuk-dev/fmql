@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fmql.search.errors import BackendUnavailableError
 from fmql_semantic import _sqlite
+from fmql_semantic.errors import IndexNotFoundError
 
 
 def open_db(
@@ -12,7 +13,7 @@ def open_db(
     p = Path(path)
     if readonly:
         if not p.exists():
-            raise FileNotFoundError(f"index not found: {p}")
+            raise IndexNotFoundError(f"index not found: {p}")
         conn = _sqlite.connect(str(p), readonly=True)
     else:
         p.parent.mkdir(parents=True, exist_ok=True)

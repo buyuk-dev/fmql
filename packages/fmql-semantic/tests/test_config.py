@@ -28,7 +28,7 @@ def test_option_overrides_env(monkeypatch):
     assert cfg.embedding_model == "opt/model"
 
 
-def test_dotenv_layered_between_env_and_options(monkeypatch, tmp_path: Path):
+def test_dotenv_layered_between_env_and_options(monkeypatch, env_snapshot, tmp_path: Path):
     env_file = tmp_path / ".env"
     env_file.write_text("FMQL_EMBEDDING_MODEL=dotenv/model\nFMQL_EMBEDDING_API_KEY=dotenv-key\n")
     monkeypatch.setenv("FMQL_EMBEDDING_MODEL", "proc/model")

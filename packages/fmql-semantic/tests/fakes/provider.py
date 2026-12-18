@@ -53,3 +53,15 @@ async def fake_arerank(
     if top_n is not None:
         scored = scored[:top_n]
     return {"results": [{"index": i, "relevance_score": s} for i, s in scored]}
+
+
+class Recording:
+    """Wraps a fake provider call and keeps the keyword arguments of every call."""
+
+    def __init__(self, wrapped: Any) -> None:
+        self.wrapped = wrapped
+        self.calls: list[dict[str, Any]] = []
+
+    async def __call__(self, **kwargs: Any) -> dict:
+        self.calls.append(kwargs)
+        return await self.wrapped(**kwargs)
