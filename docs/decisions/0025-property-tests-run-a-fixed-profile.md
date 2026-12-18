@@ -16,9 +16,10 @@ By default Hypothesis picks new random inputs on each run, replays earlier failu
 
 `packages/fmql/tests/conftest.py` registers and loads the `fmql` profile: `derandomize=True` (inputs come from a hash of each test, so every run tries the same ones), `database=None` (no replayed failures, no `.hypothesis/` folder), `deadline=None` (the tests check results, not speed) and `max_examples=100`. The six property tests, eight runs with their parameters, add about 4 seconds to the core suite. A second profile, `fmql-wide` (new inputs each run, 2000 examples), searches further on demand: `pytest --hypothesis-profile=fmql-wide`.
 
-Each counterexample found is kept on its test as an `@example`, with a comment that names what it showed. A bug it shows is fixed in the same change, unless the fix would change documented behaviour; then the example is marked `.xfail(raises=AssertionError, reason=...)` and the generator leaves out that case, so the property still runs on the rest. One is kept that way:
+Each counterexample found is kept on its test as an `@example`, with a comment that names what it showed. A bug it shows is fixed in the same change, unless the fix would change documented behaviour; then the example is marked `.xfail(raises=AssertionError, reason=...)` and the generator leaves out that case, so the property still runs on the rest. These are kept that way:
 
 - The YAML shape writes the body as a `|` block (README), and YAML reads each line break in a block as LF, so a CRLF body comes back with LF line endings.
+- The round-trip writer's own spellings of hand-written values (a null written empty, a boolean in lowercase, a tab in single-quoted text, an escape in double-quoted text, a list or mapping in a list item), kept as examples and listed in [ADR 0035](0035-hand-written-values-keep-their-text-on-write.md).
 
 The documents are built from parts (byte order mark, line endings, no, empty or mapping frontmatter, body lines with fences in them), with the mapping written by the round-trip writer. The readers test writes its own block YAML instead, so its scalars are plain: a writer would quote the text that looks like a number, date, boolean or null, and neither reader would have to resolve it.
 

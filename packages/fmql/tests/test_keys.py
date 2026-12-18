@@ -124,6 +124,61 @@ def test_path_and_file_name_win_over_key(tmp_path):
     assert _resolve(ws, "spec/0001-one.md", "spec/0002-two.md") == "spec/0001-one.md"
 
 
+def test_file_name_anywhere_in_the_workspace_wins_over_key(tmp_path):
+    _write(
+        tmp_path,
+        {
+            "WORKSPACE.md": "---\nfmql:\n  keys:\n    spec: id\n---\n",
+            "spec/0001-one.md": "---\nid: 1\n---\n",
+            "spec/0005-five.md": "---\nid: 5\n---\n",
+            "other/5.md": "---\nid: 9\n---\n",
+        },
+    )
+    ws = Workspace(tmp_path)
+    assert _resolve(ws, "5", "spec/0001-one.md") == "other/5.md"
+
+
+# A whole-value frontmatter wikilink and a body embed try the key as a body link does.
+
+
+def test_frontmatter_wikilink_and_embed_by_key(tmp_path):
+    _write(
+        tmp_path,
+        {
+            "WORKSPACE.md": "---\nfmql:\n  keys:\n    spec: id\n---\n",
+            "spec/0042-alpha.md": "---\nid: '0042'\n---\n",
+            "spec/0007-beta.md": (
+                "---\nid: 7\ndepends_on: ['[[42]]']\nparent: '[[42]]'\n---\n![[42]]\n"
+            ),
+        },
+    )
+    ws = Workspace(tmp_path)
+    for field in ("depends_on", "parent", "embeds"):
+        targets = iter_forward_targets(ws, "spec/0007-beta.md", field, ws.default_resolver)
+        assert list(targets) == ["spec/0042-alpha.md"], field
+
+
+# The root folder, `.`, is keyed like any other.
+
+
+def test_key_in_the_root_folder(tmp_path):
+    _write(
+        tmp_path,
+        {
+            "WORKSPACE.md": "---\nfmql:\n  keys:\n    '.': id\n---\n",
+            "0001-one.md": "---\nid: 1\n---\n",
+            "0002-two.md": "---\nid: 2\n---\nsee [[1]]\n",
+            "spec/0001-nested.md": "---\nid: 1\n---\n",
+        },
+    )
+    ws = Workspace(tmp_path)
+    assert ws.keys == {".": "id"}
+    assert ws.find_by_key(".", 1) == ["0001-one.md"]
+    assert _resolve(ws, "1", "0002-two.md") == "0001-one.md"
+    targets = iter_forward_targets(ws, "0002-two.md", "mentions", ws.default_resolver)
+    assert list(targets) == ["0001-one.md"]
+
+
 # ac-5: the `key` resolver
 
 
@@ -228,3 +283,13 @@ def test_read_keys_normalizes_folders():
         ".": "n",
         "a/b": "k",
     }
+
+
+def test_two_keys_entries_for_one_folder_are_refused(tmp_path):
+    _write(tmp_path, {"WORKSPACE.md": "---\nfmql:\n  keys:\n    spec: id\n    spec/: num\n---\n"})
+    with pytest.raises(
+        ConfigError, match="WORKSPACE.md: fmql.keys has two entries for folder 'spec'"
+    ):
+        Workspace(tmp_path)
+    with pytest.raises(ConfigError, match="'.'"):
+        read_keys({"keys": {"": "id", ".": "id"}})

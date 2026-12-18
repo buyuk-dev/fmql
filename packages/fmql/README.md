@@ -141,7 +141,7 @@ Common flags:
 
 - `--format {paths,json,rows}` — output format on `query`. Default infers from the query: `paths` when `RETURN` is a single packet variable (e.g. `RETURN t`), otherwise `rows`. `paths` requires a single packet variable in `RETURN`.
 - `--follow FIELD`, `--depth N|'*'`, `--direction {forward,reverse}`, `--include-origin` — traversal on `query` and `subgraph` (chained after the `MATCH` result; requires `RETURN` to be a single packet variable).
-- `--resolver {path,uuid,slug,id,key}` — on `query` and `update`, the default resolver, so a field's binding in `WORKSPACE.md` wins over it; with `--follow` and on `subgraph`, the resolver for the call, so it wins there (see [Resolver order](#resolver-order)).
+- `--resolver {path,uuid,slug,id,key}` — on `query` and `update`, the default resolver of a `MATCH` relation, so a field's binding in `WORKSPACE.md` wins over it; with `--follow` on `query`, and on `subgraph`, the resolver of the walk, so it wins there. On `subgraph` it resolves only the walk of the `--follow` fields, never a `MATCH` relation in its query (see [Resolver order](#resolver-order)).
 - `--format {raw,cytoscape}` — output shape for `subgraph` (default `raw`).
 - `--search QUERY`, `--index NAME`, `--index-location LOCATION` — pluggable search stage on `query` (backend default: `grep`).
 - `--limit N` — on `query`: cap output rows. With an in-query `LIMIT`, the more restrictive cap wins.
@@ -307,7 +307,7 @@ Built-in functions:
 | Function | Purpose |
 |---|---|
 | `resolve(v)` | Resolve `v` via the workspace's default resolver → packet id. A field's binding in `WORKSPACE.md` does not apply here: name the resolver to use another. |
-| `resolve(v, "<name>")` | Resolve via a specific resolver: `path`, `uuid`, `slug`, or `id`. |
+| `resolve(v, "<name>")` | Resolve via a specific resolver: `path`, `uuid`, `slug`, `id`, or `key`. |
 | `field(pid, "<name>")` | Read frontmatter field `name` from packet `pid` (returns `None` if `pid` is `None` or the field is missing). |
 
 When the first positional argument evaluates to a list, the call is broadcast element-wise (subsequent args stay scalar); unresolvable elements become `None` and are preserved in position.
@@ -431,12 +431,14 @@ An unknown resolver name in `WORKSPACE.md` raises an error at workspace load tim
 
 A reference field is resolved by the first of:
 
-1. A resolver given for the call: `--resolver` with `--follow` on `fmql query`, `--resolver` on `fmql subgraph`, or `resolver=` in Python's `Query.follow()`.
+1. A resolver given for a walk: `--resolver` with `--follow` on `fmql query`, `--resolver` on `fmql subgraph` for its `--follow` fields, or `resolver=` in Python's `Query.follow()`.
 2. The field's binding in `WORKSPACE.md` (`fmql.resolvers`). In Python, `Workspace(resolvers=…)` replaces the binding of each field it names.
 3. The default resolver: `--resolver` on `fmql query` and `fmql update`, or `Workspace(default_resolver=…)` in Python; without either, `fmql.default_resolver` in `WORKSPACE.md`.
 4. `path`.
 
-So on `fmql query` and `fmql update`, `--resolver` sets the default resolver: in a `MATCH` relation, a field's binding in `WORKSPACE.md` wins over it, and `--resolver` resolves the fields with no binding. With `--follow`, and on `fmql subgraph`, `--resolver` is the resolver for the call, so it wins over the field's binding there.
+So on `fmql query` and `fmql update`, `--resolver` sets the default resolver: in a `MATCH` relation, a field's binding in `WORKSPACE.md` wins over it, and `--resolver` resolves the fields with no binding. With `--follow` on `fmql query`, `--resolver` is also the resolver of the walk, so it wins over the field's binding there.
+
+On `fmql subgraph`, `--resolver` applies only to the walk of the `--follow` fields, where it wins over the field's binding. A `MATCH` relation in its query goes by the field's binding, then `fmql.default_resolver`, then `path`, and never by `--resolver`: with `parent` bound to `uuid`, `fmql subgraph 'MATCH (b)-[:parent]->(p) RETURN p' --follow parent --resolver slug` seeds the `parent` that `uuid` finds.
 
 #### Keys
 
@@ -459,7 +461,7 @@ With this `WORKSPACE.md`:
 - `[[docs/decisions/30]]` finds the document in `docs/decisions/` whose `id` is 30, from any folder.
 - `depends_on: [41, 42]` in a document of `spec/` finds each value by the key of `spec/`, through the `key` resolver.
 
-A link tries a path first, then a file name, then the key, so a link that matches a path or a file name finds the same document it would without `keys`. Keys that read as the same whole number match: `42`, `'42'` and `'0042'` name one document, so specs whose ids are padded and quoted work as they are. When two documents in one folder share a key, a link or a `key`-resolver value picks the first by path, and `--diagnose` warns, naming both: `warning: key 5 in spec/c.md (field 'depends_on') is ambiguous; picked spec/a.md (alternates: spec/b.md)` for a value, the usual ambiguous-wikilink warning for a link. A `keys` that is not a mapping of folders to field names raises an error naming `WORKSPACE.md` when the workspace loads.
+A link tries a path first, then a file name, then the key, so a link that matches a path or a file name finds the same document it would without `keys`. The file name is looked up in the whole workspace, not only in the link's folder: with `other/5.md` present, `[[5]]` in a document of `spec/` finds `other/5.md`, not the spec whose `id` is 5. Keys that read as the same whole number match: `42`, `'42'` and `'0042'` name one document, so specs whose ids are padded and quoted work as they are. When two documents in one folder share a key, a link or a `key`-resolver value picks the first by path, and `--diagnose` warns, naming both: `warning: key 5 in spec/c.md (field 'depends_on') is ambiguous; picked spec/a.md (alternates: spec/b.md)` for a value, the usual ambiguous-wikilink warning for a link. A `keys` that is not a mapping of folders to field names, or that has two entries for one folder (`spec` and `spec/`), raises an error naming `WORKSPACE.md` when the workspace loads. The root is the folder `.`.
 
 ### Wikilinks (Obsidian compatibility)
 
@@ -675,7 +677,7 @@ plan.apply(confirm=False)   # write
 
 **Safety model.** Bulk edits print a unified diff and prompt before writing. `--dry-run` shows the diff without writing; `--yes` skips the prompt. The prompt reopens `/dev/tty` so it survives output redirection — on systems without a tty (CI, containers), pass `--yes`.
 
-**Formatting.** fmql re-emits edited YAML with a mapping indent of 2, a sequence indent of 4 and a dash offset of 2 (ruamel.yaml's `indent(mapping=2, sequence=4, offset=2)`), so a list item is written as `  - item`. Files that don't conform can still be parsed; only edited files are re-emitted, and untouched keys round-trip byte-for-byte.
+**Formatting.** fmql re-emits edited YAML with a mapping indent of 2, a sequence indent of 4 and a dash offset of 2 (ruamel.yaml's `indent(mapping=2, sequence=4, offset=2)`), so a list item is written as `  - item`. Files that don't conform can still be parsed; only edited files are re-emitted, and untouched keys round-trip byte-for-byte, numbers and timestamps written as they were read (`+12`, `-.Inf`, `2024-01-01t10:00:00.5`), except for a few spellings ruamel.yaml writes its own way ([ADR 0035](../../docs/decisions/0035-hand-written-values-keep-their-text-on-write.md)): a null is written empty (`a: ~` becomes `a:`, a list item `-` becomes `- `), a boolean in lowercase (`True` becomes `true`), single-quoted text with a tab double-quoted (`'a<tab>b'` becomes `"a\tb"`), an escape in double-quoted text as its character (`"\u00e9"` becomes `"é"`), and a list or mapping in a list item starting on the dash's line (`-` then `  b: 1` becomes `- b: 1`).
 
 ### Fast reads and writes
 
@@ -748,7 +750,7 @@ Round-trip fidelity:
 
 - **YAML round-trip** is byte-identical for canonical inputs (LF endings, no BOM, simple scalars, dates, lists, nested maps).
 - **JSON round-trip** preserves frontmatter keys, ordering, and body content. JSON has no native date type, so `due: 2026-04-10` survives as the ISO string `"2026-04-10"` and re-emits as a quoted YAML string on `deserialize` rather than a bare YAML date.
-- **CRLF line endings, BOM, and EOF-newline absence** are not expressible in the structured form and are normalized to LF / absent / present on the way back. If you need byte-exact round-trip, use the Python `parse → serialize` API on the file directly (see [Use fmql as a frontmatter parser](#use-fmql-as-a-frontmatter-parser)).
+- **Line endings, BOM and the final newline.** JSON keeps the body's bytes, CRLF line endings included, but writes the fence and frontmatter lines with LF, so a CRLF document comes back with mixed endings (`---\na: 1\n---\nx\r\ny\r\n`). YAML writes the body as a `|` block, which turns CRLF into LF. Both keep a missing final newline, and both drop a BOM. If you need byte-exact round-trip, use the Python `parse → serialize` API on the file directly (see [Use fmql as a frontmatter parser](#use-fmql-as-a-frontmatter-parser)).
 
 ## Writing a search backend
 

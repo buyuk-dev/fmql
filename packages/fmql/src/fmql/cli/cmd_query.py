@@ -91,7 +91,11 @@ def query_cmd(
     resolver: Optional[str] = typer.Option(
         None,
         "--resolver",
-        help="Default resolver applied to every relationship: path | uuid | slug | id.",
+        help=(
+            "Resolver for relationship fields: path | uuid | slug | id | key. In a MATCH "
+            "relation it is the default, so a field's binding in WORKSPACE.md wins over "
+            "it; with --follow it resolves the walk and wins over the binding."
+        ),
     ),
     diagnose: bool = typer.Option(
         False,

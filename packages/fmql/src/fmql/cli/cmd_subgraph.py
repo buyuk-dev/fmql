@@ -41,7 +41,13 @@ def subgraph_cmd(
     ),
     direction: Direction = typer.Option(Direction.forward, "--direction", help="forward | reverse"),
     resolver: Optional[str] = typer.Option(
-        None, "--resolver", help="path | uuid | slug | id (default: per-workspace default)."
+        None,
+        "--resolver",
+        help=(
+            "Resolver for the walk of the --follow fields: path | uuid | slug | id | key. "
+            "It wins over a field's binding in WORKSPACE.md; a MATCH relation in the "
+            "query does not use it."
+        ),
     ),
     include_origin: bool = typer.Option(
         True,

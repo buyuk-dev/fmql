@@ -65,7 +65,7 @@ A link is a frontmatter value that names another file. A resolver finds that fil
 | `id` | the target's `id` field, as a number or a string |
 | `key` | the target's key in the same folder: the field that `keys` in `WORKSPACE.md` sets for the folder, such as `keys: {spec: id}` |
 
-Pass one with `--resolver`, or set them in the `fmql:` block of the workspace's `WORKSPACE.md`, under `default_resolver` and `resolvers` (one per field).
+Set them in the `fmql:` block of the workspace's `WORKSPACE.md`, under `default_resolver` and `resolvers` (one per field), or pass one with `--resolver`. A field is resolved by the first of: a resolver for a walk (`--resolver` with `--follow` on `query`, or on `subgraph` for its `--follow` fields), the field's binding in `resolvers`, the default resolver (`--resolver` on `query` and `update`, else `default_resolver`), then `path`. So in a `MATCH` relation a field's binding wins over `--resolver`, and on `subgraph` a `MATCH` relation never uses `--resolver`.
 
 A wikilink that matches no path and no file name tries a key: `[[42]]` finds the document with key 42 in its own folder, `[[docs/decisions/30]]` the one with key 30 in `docs/decisions/`. `42`, `'42'` and `'0042'` are one key.
 

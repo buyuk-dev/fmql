@@ -339,3 +339,43 @@ def test_subgraph_follow_twice_returns_the_edges_of_both_fields(tmp_path: Path):
         ("a.md", "c.md", "parent"),
         ("b.md", "c.md", "parent"),
     ]
+
+
+def _subgraph_ids(root: Path, query: str, *args: str) -> dict:
+    result = CliRunner().invoke(
+        app, ["subgraph", query, "-w", str(root), "--ids-only", *args], catch_exceptions=False
+    )
+    assert result.exit_code == 0, result.output
+    return json.loads(result.stdout)
+
+
+# `--resolver` on subgraph is the resolver of the `--follow` walk: it wins over
+# the field's binding in WORKSPACE.md (parent: uuid finds a.md, slug c.md).
+def test_subgraph_resolver_wins_over_workspace_md_binding_in_the_walk(
+    tmp_path: Path, write_parent_bound_ws
+):
+    write_parent_bound_ws(tmp_path)
+    out = _subgraph_ids(
+        tmp_path,
+        'MATCH (t) WHERE t.parent = "shared" RETURN t',
+        "--follow",
+        "parent",
+        "--resolver",
+        "slug",
+    )
+    assert out["edges"] == [{"source": "b.md", "target": "c.md", "field": "parent"}]
+
+
+# A MATCH relation in subgraph's query goes by the binding, never by --resolver.
+def test_subgraph_resolver_does_not_reach_a_match_relation(tmp_path: Path, write_parent_bound_ws):
+    write_parent_bound_ws(tmp_path)
+    out = _subgraph_ids(
+        tmp_path,
+        "MATCH (b)-[:parent]->(p) RETURN p",
+        "--follow",
+        "parent",
+        "--resolver",
+        "slug",
+    )
+    assert out["nodes"] == [{"id": "a.md"}]
+    assert out["edges"] == []

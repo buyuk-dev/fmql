@@ -97,7 +97,8 @@ def read_keys(cfg: dict) -> dict[str, str]:
     """Return the workspace's ``{folder: key field}`` map from ``fmql.keys``.
 
     Empty when the key is absent. Folders are normalized as
-    :func:`~fmql.keys.normalize_folder` does, so ``spec/`` and ``./spec`` are ``spec``.
+    :func:`~fmql.keys.normalize_folder` does, so ``spec/`` and ``./spec`` are ``spec``,
+    and two entries for one folder are refused: one of them would be dropped.
     """
     if KEYS_KEY not in cfg:
         return {}
@@ -114,5 +115,10 @@ def read_keys(cfg: dict) -> dict[str, str]:
                 f"WORKSPACE.md: fmql.{KEYS_KEY} must map each folder to a field name, "
                 f"got {folder!r}: {field!r}"
             )
-        keys[normalize_folder(folder)] = field
+        normalized = normalize_folder(folder)
+        if normalized in keys:
+            raise ConfigError(
+                f"WORKSPACE.md: fmql.{KEYS_KEY} has two entries for folder {normalized!r}"
+            )
+        keys[normalized] = field
     return keys

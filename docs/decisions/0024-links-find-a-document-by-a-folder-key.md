@@ -12,7 +12,7 @@ A document often names another by a short number, such as a task's id, rather th
 
 ## Decision
 
-- `fmql.keys` in `WORKSPACE.md` maps a folder to a field (`spec: id`). The field is the key of each document directly in that folder, not in its subfolders. Folders are workspace-relative and normalized (`spec/`, `./spec` and `spec` are one folder; `.` or an empty string is the root). Anything but a mapping of folders to non-empty field names raises `ConfigError` naming `WORKSPACE.md` at load.
+- `fmql.keys` in `WORKSPACE.md` maps a folder to a field (`spec: id`). The field is the key of each document directly in that folder, not in its subfolders. Folders are workspace-relative and normalized (`spec/`, `./spec` and `spec` are one folder; `.` or an empty string is the root). Anything but a mapping of folders to non-empty field names, or two entries that normalize to one folder (`spec` and `spec/`, of which one would be dropped), raises `ConfigError` naming `WORKSPACE.md` at load.
 - A key is matched in a normalized form (`fmql.keys.normalize_key`): an int, or text of ASCII digits, is the whole number it reads as, so `42`, `'42'` and `'0042'` are one key. The whole number is kept as its digits without leading zeros, never read into an `int`, so digit text of any length matches (Python refuses to read more than 4300 digits into an `int`). An int Python will not write out in decimal, which a long `0x` literal can give, is no key, so no value makes the lookup fail. Other text matches as it is, stripped. `None`, bools, floats, dates, lists and mappings are never keys.
 - The workspace builds one lazy index of `(folder, key) → [packet ids by path]`, cleared on `rescan`, and answers `Workspace.find_by_key(folder, key)`.
 - A wikilink tries a key last, after a path and a file name, so every link that resolves today resolves the same way:
@@ -26,6 +26,6 @@ A document often names another by a short number, such as a task's id, rather th
 ## Consequences
 
 - `[[0021]]` in a spec finds `spec/0021-some-title.md` through its `id`, without renaming files.
-- A file whose name is a key's text shadows the key in its folder: `spec/2.md` wins over the spec whose `id` is 2. This is the price of keeping today's links unchanged.
+- A file whose name is a key's text shadows the key, wherever it is in the workspace, since the file-name lookup is workspace-wide: `spec/2.md` wins over the spec whose `id` is 2, and so does `other/2.md` for `[[2]]` in a document of `spec/`. This is the price of keeping today's links unchanged.
 - `--diagnose` reports a shared key wherever it is used, by a link or a `key`-resolver value, at the cost of one more scan of a field bound to `key`.
 - Markdown inline links (`[x](path)`) do not try keys: they name a path, and their resolution is unchanged.

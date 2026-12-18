@@ -2,7 +2,15 @@ from __future__ import annotations
 
 import pytest
 
-from fmql.edits import plan_append, plan_remove, plan_rename, plan_set, plan_toggle
+from fmql.edits import (
+    EditOp,
+    EditPlan,
+    plan_append,
+    plan_remove,
+    plan_rename,
+    plan_set,
+    plan_toggle,
+)
 from fmql.errors import EditError
 
 
@@ -21,7 +29,12 @@ def test_plan_set_and_rename_take_fields_named_ws_and_targets(make_workspace) ->
     assert ws.packets["a.md"].as_plain() == {"ws": 10, "targets": 20}
     plan_rename(ws, ["a.md"], ws="w", targets="t").apply(confirm=False)
     assert ws.packets["a.md"].as_plain() == {"w": 10, "t": 20}
-    plan_append(ws, ["a.md"], ws=1, targets=2)
+
+
+def test_plan_append_takes_fields_named_ws_and_targets(make_workspace) -> None:
+    ws = make_workspace({"a.md": {"frontmatter": {"ws": [1], "targets": [2]}}})
+    plan_append(ws, ["a.md"], ws=10, targets=20).apply(confirm=False)
+    assert ws.packets["a.md"].as_plain() == {"ws": [1, 10], "targets": [2, 20]}
 
 
 def test_plan_dry_run_equals_preview(project_pm_ws) -> None:
@@ -152,3 +165,50 @@ def test_plan_summary(project_pm_ws) -> None:
     summary = plan.summary()
     assert "1 changed" in summary
     assert "1 no-op" in summary
+
+
+# --- edited_frontmatter ---------------------------------------------------------
+
+
+def _frontmatter_ws(make_workspace):
+    return make_workspace(
+        {
+            "a.md": {"frontmatter": {"done": True, "tags": ["x"]}},
+            "b.md": {"frontmatter": {"done": "no", "tags": ["y"]}},
+        }
+    )
+
+
+def test_edited_frontmatter_leaves_out_a_packet_whose_edit_errors(make_workspace) -> None:
+    ws = _frontmatter_ws(make_workspace)
+    plan = plan_toggle(ws, ["a.md", "b.md"], "done")
+    assert plan.edited_frontmatter() == {"a.md": {"done": False, "tags": ["x"]}}
+
+
+def test_edited_frontmatter_applies_a_packets_ops_in_order(make_workspace) -> None:
+    ws = _frontmatter_ws(make_workspace)
+    ops = (
+        plan_set(ws, ["a.md", "b.md"], tags=["z"]).ops
+        + plan_append(ws, ["a.md", "b.md"], tags="w").ops
+        + plan_rename(ws, ["a.md"], tags="labels").ops
+    )
+    assert EditPlan(workspace=ws, ops=ops).edited_frontmatter() == {
+        "a.md": {"done": True, "labels": ["z", "w"]},
+        "b.md": {"done": "no", "tags": ["z", "w"]},
+    }
+    assert ws.packets["a.md"].as_plain() == {"done": True, "tags": ["x"]}
+
+
+def test_edited_frontmatter_leaves_out_a_packet_whose_later_op_errors(make_workspace) -> None:
+    ws = _frontmatter_ws(make_workspace)
+    ops = plan_set(ws, ["a.md", "b.md"], tags=["z"]).ops + plan_toggle(ws, ["b.md"], "done").ops
+    assert EditPlan(workspace=ws, ops=ops).edited_frontmatter() == {
+        "a.md": {"done": True, "tags": ["z"]},
+    }
+
+
+def test_edited_frontmatter_raises_for_a_packet_not_in_the_workspace(make_workspace) -> None:
+    ws = _frontmatter_ws(make_workspace)
+    op = EditOp(packet_id="gone.md", kind="set", args={"assignments": {"done": False}})
+    with pytest.raises(EditError, match="packet not in workspace: gone.md"):
+        EditPlan(workspace=ws, ops=[op]).edited_frontmatter()

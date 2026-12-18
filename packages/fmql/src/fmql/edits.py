@@ -64,10 +64,12 @@ def _apply_op(fm: dict[str, Any], op: EditOp) -> Optional[str]:
     kind = op.kind
     if kind == "error":
         return op.args["message"]
+    # An op's values are copied in: a later op changes a list in place, and that
+    # must change neither the op (applied again by every compile) nor another file.
     if kind == "set":
         assignments: dict[str, Any] = op.args["assignments"]
         for field_name, value in assignments.items():
-            fm[field_name] = value
+            fm[field_name] = deepcopy(value)
         return None
 
     if kind == "remove":
@@ -93,11 +95,11 @@ def _apply_op(fm: dict[str, Any], op: EditOp) -> Optional[str]:
         assignments = op.args["assignments"]
         for field_name, value in assignments.items():
             if field_name not in fm:
-                fm[field_name] = [value]
+                fm[field_name] = [deepcopy(value)]
                 continue
             current = fm[field_name]
             if isinstance(current, (list, CommentedSeq)):
-                current.append(value)
+                current.append(deepcopy(value))
             else:
                 return (
                     f"cannot append to non-list field {field_name!r} "

@@ -117,6 +117,12 @@ def test_star_n_and_star_dot_dot_b_rows(chain_ws):
     assert _rows(chain_ws, "*..2") == one_or_two_hops
 
 
+# `*n..n` is how to ask for exactly n hops (README, divergences from Neo4j).
+def test_star_n_dot_dot_n_rows_are_exactly_n_hops_apart(chain_ws):
+    assert _rows(chain_ws, "*2..2") == {("a.md", "c.md"), ("b.md", "d.md")}
+    assert _rows(chain_ws, "*3..3") == {("a.md", "d.md")}
+
+
 # fmql reads `*n` as one to n hops, the same as `*1..n`, while Neo4j reads `*n` as
 # exactly n hops. Both read `*..b` as one to b hops.
 @pytest.mark.parametrize("n", [1, 2, 3, 4])

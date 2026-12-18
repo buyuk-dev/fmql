@@ -71,6 +71,12 @@ def test_set_and_rename_through_query_take_fields_named_ws_and_targets(make_work
     assert _on_disk(ws)["a.md"] == {"w": 10, "t": 20}
 
 
+def test_append_through_query_takes_fields_named_self_ws_and_targets(make_workspace) -> None:
+    ws = make_workspace({"a.md": {"frontmatter": {"self": [0], "ws": [1], "targets": [2]}}})
+    Query(ws).append(self=9, ws=10, targets=20).apply(confirm=False)
+    assert _on_disk(ws)["a.md"] == {"self": [0, 9], "ws": [1, 10], "targets": [2, 20]}
+
+
 def test_rename_absent_field_leaves_file_unchanged(make_workspace) -> None:
     ws = make_workspace(
         {

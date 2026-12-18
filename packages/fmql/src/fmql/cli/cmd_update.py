@@ -30,7 +30,10 @@ def update_cmd(
     resolver: Optional[str] = typer.Option(
         None,
         "--resolver",
-        help="Default resolver applied to every relationship: path | uuid | slug | id.",
+        help=(
+            "Default resolver for MATCH relations: path | uuid | slug | id | key. "
+            "A field's binding in WORKSPACE.md wins over it."
+        ),
     ),
     diagnose: bool = typer.Option(
         False,
